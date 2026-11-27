@@ -50,34 +50,35 @@ internal sealed class AgentControllerHistorySource(
             current = next;
         }
 
-        var active = FindActive(current, now);
+        var (active, idleConfirmed, workObservedAt) = FindActive(current, now);
         var projection = AgentHistoryProjection.Build(current, active, now);
-        return new(projection.Data, current.LatestAt, Events: projection.Events);
+        var data = projection.Data with { IdleConfirmed = idleConfirmed, WorkObservedAt = workObservedAt };
+        return new(data, current.LatestAt, Events: projection.Events);
     }
 
-    private IReadOnlyList<AgentHistoryActive> FindActive(AgentHistoryCheckpoint state, DateTimeOffset now)
+    private (IReadOnlyList<AgentHistoryActive> Active, bool IdleConfirmed, DateTimeOffset? WorkObservedAt)
+        FindActive(AgentHistoryCheckpoint state, DateTimeOffset now)
     {
         var runnerPath = options.AgentHistory.RunnerStatePath;
-        if (string.IsNullOrWhiteSpace(runnerPath))
+        if (string.IsNullOrWhiteSpace(runnerPath) || AgentControllerProcessEvidence.ChildStartTimes(
+            Path.GetFullPath(runnerPath, environment.ContentRootPath)) is not { } childStarts)
         {
-            return [];
+            return ([], false, null);
         }
-
-        var childStarts = AgentControllerProcessEvidence.ChildStartTimes(
-            Path.GetFullPath(runnerPath, environment.ContentRootPath));
         var open = AgentHistoryProjection.MatchActive(state.Runs.Values, childStarts, now);
         if (open.Count == 0)
         {
-            return [];
+            return ([], childStarts.Count == 0, now);
         }
 
         var project = options.AgentController.Path;
-        return open.Select(run => new AgentHistoryActive(run.Stage,
+        var active = open.Select(run => new AgentHistoryActive(run.Stage,
             open.Count == 1 && !string.IsNullOrWhiteSpace(project)
                 ? AgentControllerProcessEvidence.ClaimedProject(
                     Path.GetFullPath(project, environment.ContentRootPath), run, now)
                 : null,
             run.StartedAt!.Value, run.Id)).ToArray();
+        return (active, false, now);
     }
 
     private static async Task<AgentHistoryCheckpoint> LoadAsync(string file, string source, CancellationToken token)

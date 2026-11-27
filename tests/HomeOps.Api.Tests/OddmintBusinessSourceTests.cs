@@ -67,6 +67,39 @@ public sealed class OddmintBusinessSourceTests
         Assert.DoesNotContain("confidential product", serialized);
     }
 
+    [Fact]
+    public void OverviewCountsPeopleAndSevenCompleteUtcDaysWithoutInferringMonthlyMoney()
+    {
+        var observedAt = Now.AddMinutes(-1);
+        var today = DateOnly.FromDateTime(observedAt.UtcDateTime);
+        using var snapshot = JsonSerializer.SerializeToDocument(new
+        {
+            schemaVersion = 1,
+            observedAt,
+            isDemo = false,
+            hq = new
+            {
+                mode = "autonomous", working = 7, queued = 11, completedToday = 6,
+                staff = new[] { new { workState = "working" }, new { workState = "handlingOwnerRequest" }, new { workState = "idle" } },
+                daily = Enumerable.Range(0, 7).Select(offset => new { date = today.AddDays(offset - 6), completed = offset })
+            },
+            operations = new { blocked = 2, ownerDecisions = 3, activeInitiatives = 4 },
+            finance = new
+            {
+                reportedRevenue = new[] { new { currency = "SEK", amount = 120, observedAt, provenance = "ownerReportedVerified" } }
+            },
+            quant = new { activeExperiments = 9 }
+        });
+        var overview = Assert.IsType<OddmintBusinessData>(
+            OddmintBusinessSource.Project(snapshot.RootElement, Now, Freshness, History()).Data).Overview!;
+        Assert.Equal(("autonomous", 2, 3, 11, 2, 3, 4, 6, 21L),
+            (overview.Mode, overview.Working, overview.StaffCount, overview.Queued, overview.Blocked,
+                overview.OwnerDecisions, overview.ActiveInitiatives, overview.CompletedToday, overview.CompletedSevenDays));
+        Assert.Null(overview.MonthRevenue);
+        Assert.Null(overview.MonthCosts);
+        Assert.DoesNotContain("Experiment", JsonSerializer.Serialize(overview), StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("""{"schemaVersion":2,"observedAt":"2026-11-26T18:14:00Z","isDemo":false,"hq":{"working":0}}""")]

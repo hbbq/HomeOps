@@ -11,7 +11,11 @@ internal sealed class OperationsCollector(
     private readonly IOperationsSource[] _sources = sources.ToArray();
     private readonly ConcurrentDictionary<string, StoredReading> _readings = new();
 
-    internal OperationsSnapshot Snapshot()
+    internal OperationsSnapshot Snapshot() => Snapshot(false);
+
+    internal OperationsSnapshot OverviewSnapshot() => Snapshot(true);
+
+    private OperationsSnapshot Snapshot(bool overview)
     {
         var now = clock.GetUtcNow();
         return new(now, _sources.ToDictionary(source => source.Key, source =>
@@ -23,14 +27,25 @@ internal sealed class OperationsCollector(
                 reading!.IsStale || now - observedAt > TimeSpan.FromSeconds(Math.Max(1, source.Options.StaleAfterSeconds))
                     ? "stale" : "fresh";
 
-            var status = reading?.NotConfigured == true ? "notConfigured" :
+            var status = overview && !source.Options.Enabled ? "disabled" :
+                reading?.NotConfigured == true ? "notConfigured" :
                 entry.Availability == "offline" ? "offline" :
                 reading?.Data is null || observedAt is null ? "unknown" :
                 freshness == "stale" ? "stale" : "ready";
 
+            var data = reading?.Data;
+            if (overview && data is HomeOperationsData home)
+            {
+                data = home with { Measurements = home.OverviewMeasurements };
+            }
+            else if (!overview && data is WakaTimeData waka)
+            {
+                data = waka with { ProjectBreakdown = null, ProjectBreakdownComplete = null };
+            }
+
             return new OperationsSourceSnapshot(status, entry.Availability, freshness, entry.LastAttemptAt,
-                entry.LastSuccessAt, observedAt, entry.LastChangeAt, reading?.Data);
-        }), activity?.Latest(now) ?? []);
+                entry.LastSuccessAt, observedAt, entry.LastChangeAt, data);
+        }), (overview ? activity?.LatestOverview(now) : activity?.Latest(now)) ?? []);
     }
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>

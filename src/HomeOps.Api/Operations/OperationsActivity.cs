@@ -31,7 +31,9 @@ internal sealed class OperationsActivity
             ["openAiUsage"] = ("openAiUsage", "OpenAI API-statistik"),
             ["wakaTime"] = ("wakaTime", "WakaTime"),
             ["services"] = ("services", "Tjänsteöversikten"),
-            ["resident"] = ("resident", "Residents statusexport")
+            ["resident"] = ("resident", "Residents statusexport"),
+            ["internet"] = ("internet", "Internetkontrollerna"),
+            ["smhiWarnings"] = ("smhiWarnings", "SMHI:s vädervarningar")
         };
 
     private const int MaxEvents = 4096;
@@ -48,6 +50,7 @@ internal sealed class OperationsActivity
     private bool _dirty;
     private DateTimeOffset? _retryAt;
     private OperationsEvent[] _visible = [];
+    private OperationsEvent[] _overview = [];
 
     public OperationsActivity(IOptions<OperationsOptions> options, IHostEnvironment environment,
         ILogger<OperationsActivity> logger)
@@ -70,6 +73,9 @@ internal sealed class OperationsActivity
 
     internal IReadOnlyList<OperationsEvent> Latest(DateTimeOffset now) =>
         Volatile.Read(ref _visible).Where(item => item.DisplayTime >= now - Retention).ToArray();
+
+    internal IReadOnlyList<OperationsEvent> LatestOverview(DateTimeOffset now) =>
+        Volatile.Read(ref _overview).Where(item => OverviewSelection.Default.InWindow(item, now)).ToArray();
 
     internal void Observe(string key, string availability, DateTimeOffset observedAt,
         IReadOnlyList<OperationsEvent>? events, IReadOnlyDictionary<string, string>? healthSignals,
@@ -247,9 +253,14 @@ internal sealed class OperationsActivity
         }
     }
 
-    private void UpdateVisible() =>
-        Volatile.Write(ref _visible, _events.Values.OrderByDescending(item => item.DisplayTime)
-            .ThenByDescending(item => item.ObservedAt).ThenBy(item => item.Id, StringComparer.Ordinal).Take(6).ToArray());
+    private void UpdateVisible()
+    {
+        var sorted = _events.Values.OrderByDescending(item => item.DisplayTime)
+            .ThenByDescending(item => item.ObservedAt).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray();
+        Volatile.Write(ref _visible, sorted.Where(item => item.Source is not ("internet" or "smhiWarnings"))
+            .Take(6).ToArray());
+        Volatile.Write(ref _overview, sorted.Where(OverviewSelection.Default.Includes).Take(32).ToArray());
+    }
 
     private void Save(DateTimeOffset now)
     {

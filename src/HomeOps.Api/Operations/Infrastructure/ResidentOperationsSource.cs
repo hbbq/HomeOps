@@ -63,7 +63,8 @@ internal sealed class ResidentOperationsSource(
             throw new InvalidDataException("Invalid Resident runtime start time.");
         }
 
-        var instances = Rows(snapshot, "instances", 128).Select(Instance).ToArray();
+        var today = DateOnly.FromDateTime(observedAt.LocalDateTime);
+        var instances = Rows(snapshot, "instances", 128).Select(item => Instance(item, today)).ToArray();
         if (instances.Select(instance => instance.Id).Distinct(StringComparer.Ordinal).Count() != instances.Length)
         {
             throw new InvalidDataException("Duplicate Resident instance identifier.");
@@ -91,15 +92,46 @@ internal sealed class ResidentOperationsSource(
         return new(data, observedAt, ChangeKey: changeKey, Events: events);
     }
 
-    private static ResidentInstance Instance(JsonElement item) => new(
-        Identifier(item, "id"), OperationsJson.RequiredText(item, "name", 64), Flag(item, "enabled"),
-        Flag(item, "running"), State(item, "health", "healthy", "degraded", "failed", "disabled", "unknown"),
-        State(item, "activity", "idle", "working", "disabled", "unknown"), Timestamp(item, "lastWakeAt"),
-        Timestamp(item, "lastSuccessfulWakeAt"), Timestamp(item, "nextWakeAt"), Integer(item, "wakesToday"),
-        Integer(item, "wakesSevenDays"), Integer(item, "successfulWakesSevenDays"),
-        Integer(item, "failedWakesSevenDays"), Integer(item, "pendingScheduledWakes"),
-        Integer(item, "pendingOutputDeliveries"), Integer(item, "queuedWakes"),
-        item.TryGetProperty("dailyActivity", out _) ? Rows(item, "dailyActivity", 7).Select(Day).ToArray() : []);
+    private static ResidentInstance Instance(JsonElement item, DateOnly today)
+    {
+        var days = item.TryGetProperty("dailyActivity", out _)
+            ? Rows(item, "dailyActivity", 7).Select(Day).ToArray() : [];
+        return new ResidentInstance(
+            Identifier(item, "id"), OperationsJson.RequiredText(item, "name", 64), Flag(item, "enabled"),
+            Flag(item, "running"), State(item, "health", "healthy", "degraded", "failed", "disabled", "unknown"),
+            State(item, "activity", "idle", "working", "disabled", "unknown"), Timestamp(item, "lastWakeAt"),
+            Timestamp(item, "lastSuccessfulWakeAt"), Timestamp(item, "nextWakeAt"), Integer(item, "wakesToday"),
+            Integer(item, "wakesSevenDays"), Integer(item, "successfulWakesSevenDays"),
+            Integer(item, "failedWakesSevenDays"), Integer(item, "pendingScheduledWakes"),
+            Integer(item, "pendingOutputDeliveries"), Integer(item, "queuedWakes"), days)
+        {
+            TodayTokens = TokenWindow(days, today, 1),
+            SevenDayTokens = TokenWindow(days, today, 7)
+        };
+    }
+
+    private static long? TokenWindow(ResidentDay[] days, DateOnly today, int count)
+    {
+        var first = today.AddDays(1 - count);
+        var window = days.Where(day => day.Date >= first && day.Date <= today).ToArray();
+        if (window.Length != count || window.Select(day => day.Date).Distinct().Count() != count)
+            return null;
+
+        // Resident reports wake-local input and output, counting cached input inside input.
+        // Missing usage or mismatched response counts cannot establish the full window total.
+        decimal total = 0;
+        foreach (var day in window)
+        {
+            if (day.ModelCalls is null || day.RecordedModelResponses != day.ModelCalls)
+                return null;
+            if (day.ModelCalls == 0)
+                continue;
+            if (day.InputTokens is not { } input || day.OutputTokens is not { } output)
+                return null;
+            total += (decimal)input + output;
+        }
+        return total <= long.MaxValue ? (long)total : null;
+    }
 
     private static ResidentDay Day(JsonElement item)
     {
@@ -209,7 +241,11 @@ internal sealed record ResidentData(string RuntimeStatus, DateTimeOffset Started
 internal sealed record ResidentInstance(string Id, string Name, bool Enabled, bool Running, string Health,
     string Activity, DateTimeOffset? LastWakeAt, DateTimeOffset? LastSuccessfulWakeAt, DateTimeOffset? NextWakeAt,
     long? WakesToday, long? WakesSevenDays, long? SuccessfulWakesSevenDays, long? FailedWakesSevenDays,
-    long? PendingScheduledWakes, long? PendingOutputDeliveries, long? QueuedWakes, ResidentDay[] DailyActivity);
+    long? PendingScheduledWakes, long? PendingOutputDeliveries, long? QueuedWakes, ResidentDay[] DailyActivity)
+{
+    public long? TodayTokens { get; init; }
+    public long? SevenDayTokens { get; init; }
+}
 internal sealed record ResidentConnector(string Id, string? InstanceId, string Status, string Evidence,
     DateTimeOffset? CheckedAt, bool Monitoring);
 internal sealed record ResidentDay(DateOnly Date, long? Wakes, long? Successful, long? Failed, long? Unfinished,

@@ -29,7 +29,10 @@ internal sealed record CodexCapacityCredits(bool? HasCredits, bool? Unlimited, d
 internal sealed record CodexCapacitySample(string Source, DateTimeOffset CapturedAt,
     IReadOnlyList<CodexCapacityWindow> Windows, CodexCapacityCredits? Credits, int? ResetCreditsAvailable,
     bool? OrdinaryUsageAllowed);
-internal sealed record CodexCapacityPoint(DateTimeOffset Timestamp, decimal UsedPercent, string WindowId, string Label);
+internal sealed record CodexCapacityPoint(DateTimeOffset Timestamp, decimal UsedPercent, string WindowId, string Label)
+{
+    public DateTimeOffset? ResetsAt { get; init; }
+}
 internal sealed record CodexCapacityData(string Source, IReadOnlyList<CodexCapacityWindow> Windows,
     IReadOnlyList<CodexCapacityPoint> History, CodexCapacityCredits? Credits, int? ResetCreditsAvailable,
     bool? OrdinaryUsageAllowed);

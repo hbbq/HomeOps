@@ -42,6 +42,16 @@ internal sealed class OperationsOptions
         IntervalSeconds = 30, TimeoutSeconds = 12, StaleAfterSeconds = 21600
     };
 
+    public InternetOperationsOptions Internet { get; set; } = new()
+    {
+        IntervalSeconds = 120, TimeoutSeconds = 10, StaleAfterSeconds = 360
+    };
+
+    public SmhiWarningsOptions SmhiWarnings { get; set; } = new()
+    {
+        IntervalSeconds = 120, TimeoutSeconds = 12, StaleAfterSeconds = 240
+    };
+
     public OperationsSourceOptions Weather { get; set; } = new()
     {
         IntervalSeconds = 300, TimeoutSeconds = 8, StaleAfterSeconds = 10800

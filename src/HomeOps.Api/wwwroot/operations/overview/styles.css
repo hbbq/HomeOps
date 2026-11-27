@@ -1,0 +1,145 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  font-synthesis: none;
+  color: #dbe4ed;
+  background: #0b121a;
+  --bg: #0b121a;
+  --panel: #111d28;
+  --line: #263746;
+  --muted: #90a4b8;
+  --teal: #78c6c5;
+  --good: #89c5ac;
+  --warn: #e8bc80;
+  --bad: #f09989;
+  --ink: #e5edf4;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+h1, h2, p, ol, ul { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+a { color: var(--teal); }
+.boot { margin: 2rem; }
+.muted, .tone-muted { color: var(--muted); }
+.tone-good { color: var(--good); }
+.tone-warn { color: var(--warn); }
+.tone-bad { color: var(--bad); }
+
+.overview {
+  display: grid;
+  grid-template-rows: var(--status-height) minmax(0, 1fr);
+  gap: var(--gap);
+  padding: var(--padding);
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+}
+.overview-grid, .overview-group { min-width: 0; min-height: 0; display: grid; gap: var(--gap); }
+.panel, .overview-status {
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.panel { display: flex; flex-direction: column; padding: 8px 11px; }
+.panel-title {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  height: 19px;
+  color: #c4d5e3;
+  font-weight: 650;
+  font-size: 14px;
+  letter-spacing: .015em;
+  white-space: nowrap;
+}
+.panel-title::before { content: ""; width: 3px; height: 10px; border-radius: 2px; background: #5f8497; }
+[data-widget="capacity"] .panel-title::before, [data-widget="codex"] .panel-title::before {
+  background: var(--teal);
+}
+[data-widget="attention"] .panel-title::before { background: #b59a74; }
+.panel-body { min-width: 0; min-height: 0; flex: 1; position: relative; }
+.panel-monitor { background: #101b26; }
+
+.status-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1.6fr) minmax(345px, 2fr) minmax(105px, .62fr)
+    minmax(176px, 1fr) minmax(126px, .78fr) minmax(110px, .66fr) minmax(151px, .85fr);
+  align-items: center;
+  height: 100%;
+  padding: 0 13px 0 16px;
+}
+.wall-clock { display: flex; align-items: center; gap: 13px; }
+.clock-value { font-size: 43px; font-weight: 680; line-height: 1; letter-spacing: -.035em; }
+.wall-date { max-width: 138px; color: #afbed1; font-size: 14px; line-height: 1.2; }
+.wall-date::first-letter { text-transform: uppercase; }
+.status-weather { display: flex; align-items: center; gap: 13px; }
+.weather-symbol { display: block; font-family: "Segoe UI Symbol", sans-serif; font-size: 31px; min-width: 30px; color: #9ed7dc; }
+.weather-temp { font-size: 31px; font-weight: 650; white-space: nowrap; }
+.weather-observed { min-width: 111px; gap: 0; }
+.status-grid > * + * { padding-left: 14px; border-left: 1px solid var(--line); }
+.status-field { display: flex; min-width: 0; flex-direction: column; gap: 2px; line-height: 1.15; }
+.status-field strong { font-size: 17px; font-weight: 650; }
+.status-field small, .status-label { font-size: 12px; color: var(--muted); }
+.status-field small { overflow-wrap: anywhere; }
+.status-grid > .status-field:nth-child(6) strong { font-size: 23px; }
+.status-homeops { display: grid; gap: 2px; font-size: 12px; }
+.homeops-label { display: flex; align-items: center; gap: 7px; color: #bac9d6; font-size: 14px; }
+.connection-dot { width: 7px; height: 7px; border-radius: 50%; background: #6c7f91; }
+[data-connection="online"] .connection-dot { background: var(--good); }
+[data-connection="offline"] .connection-dot { background: var(--bad); }
+[data-connection="offline"] .tone-bad { font-weight: 700; }
+
+.activity-list { display: grid; grid-auto-rows: 24px; }
+[data-widget="activity"][data-variant="wide"] .activity-list {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-template-rows: repeat(4, 25px);
+  column-gap: 19px;
+}
+.activity-list li, .attention-list li { display: grid; align-items: center; gap: 6px; min-width: 0; border-bottom: 1px solid #21303e; }
+.activity-list li { grid-template-columns: 6px 39px 66px minmax(68px, 1.25fr) minmax(0, 1.7fr) auto; }
+.attention-list li { grid-template-columns: 6px 61px minmax(64px, .9fr) minmax(0, 2fr); min-height: 23px; }
+.activity-list li:last-child, .attention-list li:last-child { border-bottom: 0; }
+.event-mark { width: 6px; height: 6px; border-radius: 50%; background: #638ba0; }
+.event-mark.warning { background: var(--warn); }
+.event-mark.error { background: var(--bad); }
+.event-time { color: #bdd1df; font-size: 13px; }
+.event-age, .event-observed { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.event-system, .event-text, .issue-text { min-width: 0; font-size: 13px; }
+.event-system, .event-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.event-description { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.event-count { flex: none; color: #b0d5e2; font-size: 13px; font-weight: 700; }
+.event-system { color: #a5c1d3; font-weight: 600; }
+.issue-text { line-height: 1.2; overflow-wrap: anywhere; }
+[data-severity="error"] .issue-text { color: #f1baae; font-weight: 650; }
+.empty-monitor { font-size: 13px; padding-top: 4px; }
+.attention-content { display: flex; flex-direction: column; gap: 5px; }
+.more-issues { font-size: 12px; }
+.weather-meta { display: block; font-size: 9.5px; color: var(--muted); margin: 2px 0 3px; line-height: 1.15; }
+.weather-issue { align-items: start !important; padding-top: 3px; }
+.weather-issue .event-mark { margin-top: 4px; }
+
+@media (max-width: 1400px) {
+  .overview { height: auto; min-height: 100vh; }
+  .status-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; padding: 8px; }
+  .overview { grid-template-rows: auto 1fr; }
+  .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; grid-template-rows: auto !important; }
+  .overview-group { grid-area: auto !important; grid-template-rows: auto !important; grid-template-columns: minmax(0, 1fr) !important; }
+  .panel-body { flex: 1 0 auto; }
+}
+
+@media (max-width: 690px) {
+  .overview-grid, .status-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .status-grid > * + * { padding-left: 0; border-left: 0; }
+  [data-widget="activity"][data-variant="wide"] .activity-list {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-flow: row;
+  }
+}

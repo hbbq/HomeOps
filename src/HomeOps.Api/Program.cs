@@ -172,6 +172,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await db.Database.MigrateAsync();
 }
 
+app.RestrictOverviewToLoopback();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
@@ -185,6 +186,7 @@ app.MapHomeOpsEndpoints();
 if (operationsEnabled)
 {
     app.MapOperationsCenter();
+    app.MapOperationsOverview();
 }
 if (builder.Configuration.GetValue("SmhiForecast:Enabled", false))
 {

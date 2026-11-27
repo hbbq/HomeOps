@@ -6,15 +6,15 @@ namespace HomeOps.Api.Operations;
 
 internal static class AgentControllerProcessEvidence
 {
-    internal static IReadOnlyList<DateTimeOffset> ChildStartTimes(string stateFile)
+    internal static IReadOnlyList<DateTimeOffset>? ChildStartTimes(string stateFile)
     {
-        if (!OperatingSystem.IsWindows()) return [];
+        if (!OperatingSystem.IsWindows()) return null;
 
         try
         {
             using var stateStream = new FileStream(stateFile, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete);
-            if (stateStream.Length > 128 * 1024) return [];
+            if (stateStream.Length > 128 * 1024) return null;
             using var state = JsonDocument.Parse(stateStream);
             var root = state.RootElement.GetProperty("root");
             var rootId = root.GetProperty("pid").GetInt32();
@@ -23,7 +23,7 @@ internal static class AgentControllerProcessEvidence
             if (!IsPython(Path.GetFileName(executable ?? "")) || AgentHistoryLog.Text(root, "commandLine")
                 ?.Contains("runner.py", StringComparison.OrdinalIgnoreCase) != true)
             {
-                return [];
+                return null;
             }
 
             using var runner = Process.GetProcessById(rootId);
@@ -31,7 +31,7 @@ internal static class AgentControllerProcessEvidence
                     createdAt).TotalSeconds) >= 2 ||
                 !string.Equals(runner.MainModule?.FileName, executable, StringComparison.OrdinalIgnoreCase))
             {
-                return [];
+                return null;
             }
 
             return ReadPythonDescendants(rootId);
@@ -40,7 +40,7 @@ internal static class AgentControllerProcessEvidence
             ArgumentException or Win32Exception or InvalidOperationException or JsonException or
             KeyNotFoundException or FormatException or OverflowException or NotSupportedException)
         {
-            return [];
+            return null;
         }
     }
 
@@ -104,11 +104,13 @@ internal static class AgentControllerProcessEvidence
         }
     }
 
-    private static List<DateTimeOffset> ReadPythonDescendants(int rootId)
+    private static List<DateTimeOffset>? ReadPythonDescendants(int rootId)
     {
+        if (WindowsProcessSnapshot.Read() is not { } inventory)
+            return null;
+
         var processStarts = new List<DateTimeOffset>();
-        var pythonProcesses = WindowsProcessSnapshot.Read()?
-            .Where(process => IsPython(process.Executable)).ToArray() ?? [];
+        var pythonProcesses = inventory.Where(process => IsPython(process.Executable)).ToArray();
 
         var descendants = new HashSet<int> { rootId };
         for (var depth = 0; depth < 4; depth++)
@@ -127,7 +129,7 @@ internal static class AgentControllerProcessEvidence
                         processStarts.Add(process.StartTime.ToUniversalTime());
                     }
                 }
-                catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or Win32Exception) { }
+                catch (Exception exception) when (exception is ArgumentException or InvalidOperationException) { }
             }
         }
         return processStarts;

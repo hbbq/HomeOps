@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using HomeOps.Api.Acquisition;
 using HomeOps.Api.Data;
 using HomeOps.Api.Forecast;
@@ -44,31 +45,32 @@ internal sealed class HomeOperationsSource(
         var temperaturePoints = points.Where(point => point.Kind == "temperature")
             .OrderBy(point => point.Device.Name)
             .ThenBy(point => point.Name)
-            .ThenBy(point => point.Id)
-            .Take(MaxTemperatures);
+            .ThenBy(point => point.Id);
         var otherPoints = points.Where(point => OtherKinds.Contains(point.Kind))
             .OrderBy(point => point.Kind)
             .ThenBy(point => point.Device.Name)
             .ThenBy(point => point.Name)
-            .ThenBy(point => point.Id)
-            .Take(MaxOtherMeasurements);
+            .ThenBy(point => point.Id);
         var temperatures = await OperationsMeasurements.Latest(temperaturePoints).ToArrayAsync(cancellationToken);
         var otherMeasurements = await OperationsMeasurements.Latest(otherPoints).ToArrayAsync(cancellationToken);
 
         var telemetry = health.Get("smartthings");
         var deadband = smartThings.Value.TemperatureDeadbandCelsius;
-        var measurements = new List<OperationsMeasurement>(temperatures.Length + otherMeasurements.Length);
+        var rooms = new List<OperationsMeasurement>(temperatures.Length);
         foreach (var point in temperatures)
         {
             var history = await ReadTrendAsync(db, point.PointId, now, cancellationToken);
-            measurements.Add(OperationsMeasurements.ToDisplay(point, staleBefore, LastPublishedChange(point), history,
+            rooms.Add(OperationsMeasurements.ToDisplay(point, staleBefore, LastPublishedChange(point), history,
                 telemetry, deadband));
         }
-        measurements.AddRange(otherMeasurements.Select(point =>
-            OperationsMeasurements.ToDisplay(point, staleBefore, LastPublishedChange(point), health: telemetry,
-                temperatureDeadband: deadband)));
 
-        return OperationsMeasurements.Reading(measurements, new HomeOperationsData(measurements), preferConfirmation: true);
+        var others = otherMeasurements.Select(point =>
+            OperationsMeasurements.ToDisplay(point, staleBefore, LastPublishedChange(point), health: telemetry,
+                temperatureDeadband: deadband)).ToArray();
+        OperationsMeasurement[] legacy = [.. rooms.Take(MaxTemperatures), .. others.Take(MaxOtherMeasurements)];
+        OperationsMeasurement[] overview = [.. rooms, .. others.Where(point => point.Kind == "battery")];
+        return OperationsMeasurements.Reading(legacy, new HomeOperationsData(legacy) { OverviewMeasurements = overview },
+            preferConfirmation: true);
     }
 
     private static DateTimeOffset? LastPublishedChange(StoredOperationsPoint point) =>
@@ -213,7 +215,11 @@ internal sealed class ForecastOperationsSource(
         period.WindSpeedMetersPerSecond.HasValue || period.WeatherSymbol.HasValue;
 }
 
-internal sealed record HomeOperationsData(IReadOnlyList<OperationsMeasurement> Measurements);
+internal sealed record HomeOperationsData(IReadOnlyList<OperationsMeasurement> Measurements)
+{
+    [JsonIgnore]
+    internal IReadOnlyList<OperationsMeasurement> OverviewMeasurements { get; init; } = Measurements;
+}
 
 internal sealed record WeatherOperationsData(string? StationName, IReadOnlyList<OperationsMeasurement> Measurements);
 

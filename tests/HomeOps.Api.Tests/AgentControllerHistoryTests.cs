@@ -30,6 +30,8 @@ public sealed class AgentControllerHistoryTests : IDisposable
         Assert.Equal(1, incomplete.UnresolvedCount);
         Assert.Equal(0, incomplete.Today.Implementations);
         Assert.Empty(incomplete.Active);
+        Assert.False(incomplete.IdleConfirmed);
+        Assert.Null(incomplete.WorkObservedAt);
 
         await File.AppendAllTextAsync(log, "\n" + terminal + "\n");
         var after = await Source(log, checkpoint).ReadAsync(CancellationToken.None);
@@ -147,6 +149,10 @@ public sealed class AgentControllerHistoryTests : IDisposable
         Assert.Empty(AgentHistoryProjection.MatchActive([closed], [candidate], Now));
         Assert.Empty(AgentHistoryProjection.MatchActive([current, ambiguous], [candidate], Now));
         Assert.Empty(AgentHistoryProjection.MatchActive([current], [], Now));
+
+        var second = current with { Id = Guid.NewGuid(), StartedAt = Now.AddMinutes(-1) };
+        Assert.Equal(new[] { current, second }, AgentHistoryProjection.MatchActive(
+            [current, second], [candidate, second.StartedAt!.Value], Now));
     }
 
     [Fact]

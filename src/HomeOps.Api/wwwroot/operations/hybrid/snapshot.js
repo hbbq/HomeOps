@@ -1,7 +1,7 @@
 const intervalMs = 10_000;
 const timeoutMs = 8_000;
 
-export function createSnapshotFeed(onChange, request = fetch) {
+export function createSnapshotFeed(onChange, request = fetch, url = "/api/operations") {
   let state = { snapshot: null, connected: null, offsetMs: 0 };
   let timer;
   let abort;
@@ -17,7 +17,7 @@ export function createSnapshotFeed(onChange, request = fetch) {
     abort = new AbortController();
     const limit = setTimeout(() => abort.abort(), timeoutMs);
     try {
-      const response = await request("/api/operations", { cache: "no-store", signal: abort.signal });
+      const response = await request(url, { cache: "no-store", signal: abort.signal });
       if (!response.ok) throw new Error("Snapshot was unavailable");
       const snapshot = await response.json();
       const serverTime = Date.parse(snapshot?.serverTime);

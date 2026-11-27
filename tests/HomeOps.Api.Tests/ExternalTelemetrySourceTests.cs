@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using HomeOps.Api.Operations;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -76,8 +77,45 @@ public sealed class ExternalTelemetrySourceTests
         Assert.Equal(400, model.InputTokens);
         Assert.Equal(100, model.CachedInputTokens);
         Assert.Equal("Okänd modell", model.Name);
+        Assert.Equal(412, data.TodayTokens);
+        Assert.False(data.TodayTokensComplete);
+        Assert.Equal(1.06m, Assert.Single(Assert.Single(data.MonthProjects, project => project.Name == "proj_alpha").Amounts).Amount);
         Assert.DoesNotContain(Admin, JsonSerializer.Serialize(data));
         Assert.Contains(transport.Requests, uri => uri.Query.Contains("&page=opaque%20%2F%2B%20marker"));
+    }
+
+    [Fact]
+    public async Task OpenAiTodayTokensExcludeOlderBucketsAndMonthProjectsExcludePriorMonth()
+    {
+        var now = new DateTimeOffset(2026, 12, 2, 14, 0, 0, TimeSpan.Zero);
+        var today = now.UtcDateTime.Date;
+        using var transport = new TestTransport(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/costs", StringComparison.Ordinal))
+                return Page([
+                    Bucket(today.AddDays(-2), new { project_id = "proj_previous", amount = new { value = 12m, currency = "usd" } }),
+                    Bucket(today.AddDays(-1), new { project_id = "proj_current", amount = new { value = 3.2m, currency = "usd" } }),
+                    Bucket(today)]);
+            if (path.EndsWith("/completions", StringComparison.Ordinal))
+                return Page([
+                    Bucket(today.AddDays(-1), new { input_tokens = 500, output_tokens = 25 }),
+                    Bucket(today, new { input_tokens = 12, output_tokens = 4 })]);
+            if (path.EndsWith("/embeddings", StringComparison.Ordinal))
+                return Page([Bucket(today, new { input_tokens = 5 })]);
+            return Page([]);
+        });
+        var settings = Settings(admin: Admin);
+        settings.Value.OpenAiUsage.MonthToDateAlertAmount = 3;
+        var source = new OpenAiUsageSource(settings, transport, new TestClock(now));
+        var data = Assert.IsType<OpenAiUsageData>((await source.ReadAsync(default)).Data);
+
+        Assert.Equal(21, data.TodayTokens);
+        Assert.True(data.TodayTokensComplete);
+        Assert.Equal("proj_current", Assert.Single(data.MonthProjects).Name);
+        Assert.Equal(2, data.Projects.Length);
+        Assert.True(data.MonthCostAlertActive);
+        Assert.Equal(6, transport.Requests.Count);
     }
 
     [Fact]
@@ -151,8 +189,65 @@ public sealed class ExternalTelemetrySourceTests
         Assert.Equal(DateTimeOffset.Parse("2026-03-28T22:59:59Z"), data.ReportedThrough);
         Assert.Equal(data.ReportedThrough, reading.ObservedAt);
         Assert.Equal("HomeOps", Assert.Single(data.Projects).Name);
+        Assert.Equal("HomeOps", Assert.Single(data.ProjectBreakdown!).Name);
+        Assert.False(data.ProjectBreakdownComplete);
         Assert.Equal("Codex CLI", Assert.Single(data.Editors).Name);
         Assert.DoesNotContain(OAuth, JsonSerializer.Serialize(data));
+    }
+
+    [Fact]
+    public async Task WakaTimeOverviewPreservesProjectTailInSameCacheAsLegacy()
+    {
+        var today = new DateOnly(2026, 11, 27);
+        var projects = Enumerable.Range(1, 24).Select(index => new { name = $"Project {index:00}", total_seconds = (decimal)index }).ToArray();
+        var summaries = Enumerable.Range(0, 7).Select(offset =>
+        {
+            var rows = offset == 6 ? projects : offset == 0 ? [new { name = "project 01", total_seconds = .25m }] : [];
+            return new
+            {
+                range = new { date = today.AddDays(offset - 6) },
+                grand_total = new { total_seconds = rows.Sum(row => row.total_seconds) + (offset == 6 ? .00000001m : 0m) },
+                projects = rows
+            };
+        });
+        using var transport = new TestTransport(_ => Response(JsonSerializer.Serialize(new { data = summaries })));
+        var clock = new TestClock(LateNovember);
+        var source = new WakaTimeSource(Settings(waka: OAuth), transport, clock);
+        using var collector = new OperationsCollector([source], clock, NullLogger<OperationsCollector>.Instance);
+        await collector.RefreshAsync(source, CancellationToken.None);
+
+        var legacy = Assert.IsType<WakaTimeData>(collector.Snapshot().Sources["wakaTime"].Data);
+        var overview = Assert.IsType<WakaTimeData>(collector.OverviewSnapshot().Sources["wakaTime"].Data);
+
+        Assert.True(legacy.Complete);
+        Assert.Equal(20, legacy.Projects.Length);
+        var legacyJson = JsonSerializer.Serialize(legacy, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.DoesNotContain("projectBreakdown", legacyJson, StringComparison.OrdinalIgnoreCase);
+
+        Assert.True(overview.ProjectBreakdownComplete);
+        var breakdown = Assert.IsType<WakaTimeDuration[]>(overview.ProjectBreakdown);
+        Assert.Equal(25, breakdown.Length);
+        Assert.Equal(300.25m, breakdown.Sum(row => row.Seconds));
+        Assert.Equal(10.25m, breakdown.Skip(20).Sum(row => row.Seconds));
+        Assert.Single(transport.Requests);
+    }
+
+    [Theory]
+    [InlineData("""[{"name":"HomeOps","total_seconds":7}]""", true)]
+    [InlineData("""[{"name":"HomeOps","total_seconds":7},{"name":"Unsafe/Path","total_seconds":13}]""", true)]
+    [InlineData("null", false)]
+    public void WakaTimeFlagsIncompleteProjectCoverageWithoutInventingTime(string projects, bool haveSafeProject)
+    {
+        var today = new DateOnly(2026, 11, 27);
+        using var summaries = JsonDocument.Parse($$"""
+            {"data":[{"range":{"date":"2026-11-27"},"grand_total":{"total_seconds":20},"projects":{{projects}}}]}
+            """);
+        var data = WakaTimeSource.Project(summaries.RootElement, today, today, LateNovember, OAuth);
+
+        Assert.True(data.Complete);
+        Assert.False(data.ProjectBreakdownComplete);
+        Assert.Equal(haveSafeProject ? 7m : 0m, data.ProjectBreakdown!.Sum(row => row.Seconds));
+        Assert.DoesNotContain("Unsafe/Path", JsonSerializer.Serialize(data));
     }
 
     [Fact]

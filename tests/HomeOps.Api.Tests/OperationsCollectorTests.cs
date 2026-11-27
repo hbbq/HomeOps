@@ -113,6 +113,26 @@ public sealed class OperationsCollectorTests
     }
 
     [Fact]
+    public async Task BothOverviewProfilesReadOneExistingCacheEntryWithoutUpstreamCalls()
+    {
+        var clock = new TestClock();
+        var reads = 0;
+        var source = new TestSource("test", _ =>
+        {
+            Interlocked.Increment(ref reads);
+            return Read(42, clock.GetUtcNow());
+        });
+        using var collector = Create(clock, source);
+        await collector.RefreshAsync(source, CancellationToken.None);
+
+        var observations = await Task.WhenAll(
+            Task.Run(collector.OverviewSnapshot), Task.Run(collector.OverviewSnapshot), Task.Run(collector.Snapshot));
+
+        Assert.All(observations, snapshot => Assert.Equal(42, snapshot.Sources["test"].Data));
+        Assert.Equal(1, reads);
+    }
+
+    [Fact]
     public async Task BlockedSourceDoesNotDelayAnotherSourceOrSnapshot()
     {
         var clock = new TestClock();

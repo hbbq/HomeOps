@@ -48,8 +48,27 @@ internal static class OperationsCenterExtensions
         services.AddSingleton<IOperationsSource>(provider => provider.GetRequiredService<BqServicesOperationsSource>());
         services.AddSingleton<IOperationsSource, ResidentOperationsSource>();
         services.AddSingleton<IOperationsSource, WindowsOperationsSource>();
+        AddProbeClient(services, InternetOperationsSource.ClientName, 64 * 1024);
+        AddProbeClient(services, SmhiWarningsOperationsSource.ClientName, 8 * 1024 * 1024);
+        services.AddSingleton<IOperationsSource, InternetOperationsSource>();
+        services.AddSingleton<IOperationsSource, SmhiWarningsOperationsSource>();
         services.AddSingleton<OperationsCollector>();
         services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<OperationsCollector>());
+    }
+
+    private static void AddProbeClient(IServiceCollection services, string name, long maxResponseBytes)
+    {
+        services.AddHttpClient(name, client =>
+        {
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            client.MaxResponseContentBufferSize = maxResponseBytes;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.All,
+            UseCookies = false,
+            UseProxy = false
+        }).RemoveAllLoggers();
     }
 
     private static void AddTelemetryClient(IServiceCollection services, string name)

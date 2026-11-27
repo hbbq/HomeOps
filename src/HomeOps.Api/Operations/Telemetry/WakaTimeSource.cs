@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 
 namespace HomeOps.Api.Operations;
@@ -12,6 +13,9 @@ internal sealed class WakaTimeOptions : OperationsSourceOptions
 internal sealed class WakaTimeSource(IOptions<OperationsOptions> options, IHttpClientFactory clients, TimeProvider clock)
     : IOperationsSource
 {
+    // The upstream duration fields are floating-point seconds.
+    private const decimal ProjectReconciliationToleranceSeconds = 0.001m;
+
     private static readonly TimeZoneInfo Stockholm = TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm");
     private readonly WakaTimeOptions _options = options.Value.WakaTime;
     private DateTimeOffset? _retryAt;
@@ -82,8 +86,11 @@ internal sealed class WakaTimeSource(IOptions<OperationsOptions> options, IHttpC
             DateTimeOffset? endTime = DateTimeOffset.TryParse(TelemetryHttp.String(range, "end"),
                 CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
                 ? parsed <= now ? parsed : now : null;
-            if (!summaries.TryAdd(date, new(date, seconds, endTime,
-                    Dimensions(summary, "projects", token), Dimensions(summary, "editors", token), Ai(total))))
+            var dailyProjects = Dimensions(summary, "projects", token, out var projectsParsed);
+            var projectCoverage = projectsParsed &&
+                Math.Abs(dailyProjects.Sum(project => project.Seconds) - seconds) <= ProjectReconciliationToleranceSeconds;
+            if (!summaries.TryAdd(date, new(seconds, endTime, dailyProjects, projectCoverage,
+                    Dimensions(summary, "editors", token, out _), Ai(total))))
             {
                 throw new InvalidDataException("Repeated WakaTime summary date.");
             }
@@ -94,14 +101,20 @@ internal sealed class WakaTimeSource(IOptions<OperationsOptions> options, IHttpC
             var date = start.AddDays(index);
             return new WakaTimeDay(date, summaries.GetValueOrDefault(date)?.Seconds);
         }).ToArray();
-        var projects = Aggregate(summaries.Values.SelectMany(day => day.Projects));
-        var editors = Aggregate(summaries.Values.SelectMany(day => day.Editors));
+        var projectRows = summaries.Values.SelectMany(day => day.Projects).ToArray();
+        var projects = Aggregate(projectRows, StringComparer.OrdinalIgnoreCase).Take(20).ToArray();
+        var editors = Aggregate(summaries.Values.SelectMany(day => day.Editors), StringComparer.OrdinalIgnoreCase)
+            .Take(20).ToArray();
+        var complete = summaries.Count == days.Length;
         var todaySummary = summaries.GetValueOrDefault(today);
         return new WakaTimeData(todaySummary?.Seconds,
             summaries.Count > 0 ? summaries.Values.Sum(day => day.Seconds) : null,
-            days, projects, editors, todaySummary?.Ai, "Europe/Stockholm",
-            days.All(day => day.Seconds is not null),
-            summaries.Values.Select(day => day.ReportedThrough).DefaultIfEmpty().Max());
+            days, projects, editors, todaySummary?.Ai, "Europe/Stockholm", complete,
+            summaries.Values.Select(day => day.ReportedThrough).DefaultIfEmpty().Max())
+        {
+            ProjectBreakdown = Aggregate(projectRows, StringComparer.Ordinal).ToArray(),
+            ProjectBreakdownComplete = complete && summaries.Values.All(day => day.ProjectCoverage)
+        };
     }
 
     private static WakaTimeAi? Ai(JsonElement total)
@@ -120,34 +133,43 @@ internal sealed class WakaTimeSource(IOptions<OperationsOptions> options, IHttpC
         value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out var seconds) && seconds >= 0
             ? seconds : null;
 
-    private static WakaTimeDuration[] Dimensions(JsonElement summary, string name, string token)
+    private static WakaTimeDuration[] Dimensions(JsonElement summary, string name, string token, out bool complete)
     {
+        complete = false;
         if (!summary.TryGetProperty(name, out var group) || group.ValueKind != JsonValueKind.Array)
         {
             return [];
         }
-        return group.EnumerateArray()
+        var durations = group.EnumerateArray()
             .Select(item => (Name: TelemetryHttp.DisplayName(TelemetryHttp.String(item, "name"), token), Seconds: Seconds(item)))
             .Where(item => item.Name is not null && item.Seconds is not null)
             .Select(item => new WakaTimeDuration(item.Name!, item.Seconds!.Value))
             .ToArray();
+        complete = durations.Length == group.GetArrayLength();
+        return durations;
     }
 
-    private static WakaTimeDuration[] Aggregate(IEnumerable<WakaTimeDuration> dimensions) => dimensions
-        .GroupBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+    private static IEnumerable<WakaTimeDuration> Aggregate(IEnumerable<WakaTimeDuration> dimensions,
+        StringComparer names) => dimensions
+        .GroupBy(item => item.Name, names)
         .Select(group => new WakaTimeDuration(group.Key, group.Sum(item => item.Seconds)))
         .OrderByDescending(item => item.Seconds)
-        .ThenBy(item => item.Name, StringComparer.Ordinal)
-        .Take(20)
-        .ToArray();
+        .ThenBy(item => item.Name, StringComparer.Ordinal);
 
-    private sealed record WakaSummary(DateOnly Date, decimal Seconds, DateTimeOffset? ReportedThrough,
-        WakaTimeDuration[] Projects, WakaTimeDuration[] Editors, WakaTimeAi? Ai);
+    private sealed record WakaSummary(decimal Seconds, DateTimeOffset? ReportedThrough,
+        WakaTimeDuration[] Projects, bool ProjectCoverage, WakaTimeDuration[] Editors, WakaTimeAi? Ai);
 }
 
 internal sealed record WakaTimeData(decimal? TodaySeconds, decimal? SevenDaySeconds, WakaTimeDay[] Days,
     WakaTimeDuration[] Projects, WakaTimeDuration[] Editors, WakaTimeAi? Ai, string Timezone, bool Complete,
-    DateTimeOffset? ReportedThrough);
+    DateTimeOffset? ReportedThrough)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WakaTimeDuration[]? ProjectBreakdown { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ProjectBreakdownComplete { get; init; }
+}
 internal sealed record WakaTimeDay(DateOnly Date, decimal? Seconds);
 internal sealed record WakaTimeDuration(string Name, decimal Seconds);
 internal sealed record WakaTimeAi(long? Sessions, long? AiAdditions, long? AiDeletions,

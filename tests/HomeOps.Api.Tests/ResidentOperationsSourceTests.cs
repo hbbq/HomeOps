@@ -28,6 +28,32 @@ public sealed class ResidentOperationsSourceTests
     }
 
     [Fact]
+    public void TokenWindowsCountKnownZeroDaysAndPreserveUnknownUsage()
+    {
+        var date = DateOnly.FromDateTime(Now.LocalDateTime);
+        var days = Enumerable.Range(0, 7).Select(offset => new
+        {
+            date = date.AddDays(offset - 6),
+            modelCalls = offset < 6 ? 0 : 1,
+            recordedModelResponses = offset < 6 ? 0 : 1,
+            inputTokens = offset < 6 ? (long?)null : 3000000000L,
+            outputTokens = offset < 6 ? (long?)null : 120
+        }).ToArray();
+        var known = Assert.Single(Assert.IsType<ResidentData>(Project(Now, new(), daily: days).Data).Instances);
+        Assert.Equal(3000000120L, known.TodayTokens);
+        Assert.Equal(3000000120L, known.SevenDayTokens);
+
+        days[0] = days[0] with { modelCalls = 1 };
+        var partial = Assert.Single(Assert.IsType<ResidentData>(Project(Now, new(), daily: days).Data).Instances);
+        Assert.Equal(3000000120L, partial.TodayTokens);
+        Assert.Null(partial.SevenDayTokens);
+
+        var missing = Assert.Single(Assert.IsType<ResidentData>(Project(Now, new()).Data).Instances);
+        Assert.Null(missing.TodayTokens);
+        Assert.Null(missing.SevenDayTokens);
+    }
+
+    [Fact]
     public void SameSnapshotAndStaleReadDoNotConfirmTransition()
     {
         var state = new ResidentTransitions();
@@ -75,7 +101,8 @@ public sealed class ResidentOperationsSourceTests
     }
 
     private static OperationsReading Project(DateTimeOffset observedAt, ResidentTransitions transitions,
-        string health = "healthy", bool enabled = true, bool withEvent = false, DateTimeOffset? now = null)
+        string health = "healthy", bool enabled = true, bool withEvent = false, DateTimeOffset? now = null,
+        object? daily = null)
     {
         using var input = JsonSerializer.SerializeToDocument(new
         {
@@ -89,7 +116,7 @@ public sealed class ResidentOperationsSourceTests
                 {
                     id = "gambit", name = "Gambit", enabled, running = enabled && health != "failed",
                     health, activity = enabled ? "idle" : "disabled",
-                    wakesSevenDays = 4, decision = "SECRET",
+                    wakesSevenDays = 4, decision = "SECRET", dailyActivity = daily ?? Array.Empty<object>(),
                 }
             },
             connectors = new[]

@@ -18,7 +18,11 @@ internal sealed record AgentHistoryData(
     int UnresolvedCount,
     DateTimeOffset? CoverageSince,
     bool HasCompleteToday,
-    bool HasCompleteSevenDays);
+    bool HasCompleteSevenDays)
+{
+    public bool IdleConfirmed { get; init; }
+    public DateTimeOffset? WorkObservedAt { get; init; }
+}
 
 internal sealed record AgentHistoryProjection(AgentHistoryData Data, IReadOnlyList<OperationsEvent> Events)
 {

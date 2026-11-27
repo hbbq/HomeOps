@@ -70,7 +70,8 @@ internal sealed class CodexCapacityHistory
     {
         var ids = windows.Select(window => window.Id).ToHashSet(StringComparer.Ordinal);
         return _points.Where(point => point.Source == source && ids.Contains(point.Point.WindowId) &&
-            point.Point.Timestamp >= now - Retention).Select(point => point.Point)
+            point.Point.Timestamp >= now - Retention)
+            .Select(point => point.Point with { ResetsAt = point.ResetsAt })
             .GroupBy(point => (point.WindowId, Period: point.Timestamp.ToUnixTimeSeconds() / 3600))
             .Select(group => group.MaxBy(point => point.Timestamp)!)
             .OrderBy(point => point.Timestamp).TakeLast(720).ToArray();

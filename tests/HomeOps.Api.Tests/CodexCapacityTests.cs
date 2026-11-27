@@ -78,6 +78,32 @@ public sealed class CodexCapacityTests
     }
 
     [Fact]
+    public void CapacityHistoryPreservesResetIdentityAcrossPersistence()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var reset = Now.AddMinutes(10);
+            var prior = new CodexCapacityWindow("codex/primary", "Codex", 80, 20, 240, reset, null);
+            var current = prior with { UsedPercent = 2, RemainingPercent = 98, ResetsAt = reset.AddHours(4) };
+            var history = new CodexCapacityHistory();
+            history.Record(new("appServer", Now, [prior], null, null, true), Now);
+            var later = Now.AddHours(1);
+            history.Record(new("appServer", later, [current], null, null, true), later);
+            history.Save(path);
+
+            var restarted = new CodexCapacityHistory();
+            restarted.Load(path, later);
+            Assert.Equal(new DateTimeOffset?[] { reset, current.ResetsAt },
+                restarted.Project("appServer", [current], later).Select(point => point.ResetsAt));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task FallbackKeepsLastSuccessfulTimeAndDoesNotPublishTransitions()
     {
         var root = Path.Combine(Path.GetTempPath(), "homeops-capacity-" + Guid.NewGuid().ToString("N"));

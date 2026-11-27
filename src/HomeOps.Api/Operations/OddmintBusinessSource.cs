@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 
@@ -100,9 +101,45 @@ internal sealed class OddmintBusinessSource(IOptions<OperationsOptions> settings
             ? null : summary;
         var trend = history.Observe(observed, now);
         var changeKey = JsonSerializer.Serialize(summary with { ObservedAt = default }) + "|" + activity.FirstOrDefault()?.Id;
-        var data = new OddmintBusinessData(1, false, hq, operations, commercial, sources, content, finance, quant, trend, activity);
+        var data = new OddmintBusinessData(1, false, hq, operations, commercial, sources, content, finance, quant, trend, activity)
+        {
+            Overview = Overview(hq, operations, observedAt)
+        };
         return new(data, observedAt, changeKey, Events: stale ? null : activity);
     }
+
+    private static OddmintBusinessOverview Overview(JsonElement? hq, JsonElement? operations, DateTimeOffset observedAt)
+    {
+        var today = DateOnly.FromDateTime(observedAt.UtcDateTime);
+        var first = today.AddDays(-6);
+        var days = new Dictionary<DateOnly, int>();
+        var complete = true;
+        foreach (var row in Rows(hq, "daily") ?? [])
+        {
+            if (!DateOnly.TryParseExact(Text(row, "date"), "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var day) || day < first || day > today)
+                continue;
+            if (Count(row, "completed") is not { } count || !days.TryAdd(day, count))
+                complete = false;
+        }
+        var week = days.Values.Sum(value => (long)value);
+        var staff = Rows(hq, "staff");
+        var validStaff = staff?.All(row => Text(row, "workState") is "working" or "handlingOwnerRequest" or "queued" or "idle") == true;
+        // The upstream amounts are observations without accounting periods. Leave monthly values unknown.
+        return new OddmintBusinessOverview(Text(hq, "mode"),
+            validStaff ? staff!.Count(row => Text(row, "workState") is "working" or "handlingOwnerRequest") : null,
+            staff?.Length, Count(hq, "queued"), Count(operations, "blocked"), Count(operations, "ownerDecisions"),
+            Count(operations, "activeInitiatives"), Count(hq, "completedToday"),
+            complete && days.Count == 7 ? week : null, MonthRevenue: null, MonthCosts: null);
+    }
+
+    private static JsonElement[]? Rows(JsonElement? section, string property) =>
+        section is { } value && value.TryGetProperty(property, out var rows) && rows.ValueKind == JsonValueKind.Array
+            ? rows.EnumerateArray().ToArray() : null;
+
+    private static string? Text(JsonElement? section, string property) =>
+        section is { } value && value.TryGetProperty(property, out var text) && text.ValueKind == JsonValueKind.String
+            ? text.GetString() : null;
 
     private static int? Count(JsonElement? section, string property) =>
         section is { } value && value.TryGetProperty(property, out var count)
@@ -111,4 +148,13 @@ internal sealed class OddmintBusinessSource(IOptions<OperationsOptions> settings
 
 internal sealed record OddmintBusinessData(int SchemaVersion, bool IsDemo, JsonElement? Hq, JsonElement? Operations,
     JsonElement? Commercial, JsonElement? Sources, JsonElement? Content, JsonElement? Finance,
-    JsonElement? Quant, IReadOnlyList<OddmintBusinessHour> History, IReadOnlyList<OperationsEvent> RecentEvents);
+    JsonElement? Quant, IReadOnlyList<OddmintBusinessHour> History, IReadOnlyList<OperationsEvent> RecentEvents)
+{
+    public OddmintBusinessOverview? Overview { get; init; }
+}
+
+internal sealed record OddmintBusinessOverview(string? Mode, int? Working, int? StaffCount, int? Queued,
+    int? Blocked, int? OwnerDecisions, int? ActiveInitiatives, int? CompletedToday, long? CompletedSevenDays,
+    OddmintBusinessMoney[]? MonthRevenue, OddmintBusinessMoney[]? MonthCosts);
+
+internal sealed record OddmintBusinessMoney(string Currency, decimal Amount);
