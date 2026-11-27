@@ -68,7 +68,12 @@ internal sealed class HomeOperationsSource(
             OperationsMeasurements.ToDisplay(point, staleBefore, LastPublishedChange(point), health: telemetry,
                 temperatureDeadband: deadband)).ToArray();
         OperationsMeasurement[] legacy = [.. rooms.Take(MaxTemperatures), .. others.Take(MaxOtherMeasurements)];
-        OperationsMeasurement[] overview = [.. rooms, .. others.Where(point => point.Kind == "battery")];
+        OperationsMeasurement[] overview =
+        [
+            .. rooms.Zip(temperatures, (reading, point) => reading with { DeviceId = point.LocalDeviceId }),
+            .. others.Zip(otherMeasurements, (reading, point) => reading with { DeviceId = point.LocalDeviceId })
+                .Where(point => point.Kind == "battery")
+        ];
         return OperationsMeasurements.Reading(legacy, new HomeOperationsData(legacy) { OverviewMeasurements = overview },
             preferConfirmation: true);
     }
@@ -249,11 +254,16 @@ internal sealed record OperationsMeasurement(
     IReadOnlyList<OperationsTrendSample> History,
     DateTimeOffset? LastConfirmedAt,
     DateTimeOffset? LastSourceReportedAt,
-    string ObservationStatus);
+    string ObservationStatus)
+{
+    // Only Overview measurements need to associate readings from the same device.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DeviceId { get; init; }
+}
 
 internal sealed record StoredOperationsPoint(
     int PointId, string DeviceId, string PointKey, string DeviceName, string PointName, string Kind, string? Unit,
-    decimal Value, DateTimeOffset ObservedAt, long SampleId, long? PreviousSampleId);
+    decimal Value, DateTimeOffset ObservedAt, long SampleId, long? PreviousSampleId, int? LocalDeviceId = null);
 
 internal static class OperationsMeasurements
 {
@@ -270,7 +280,8 @@ internal static class OperationsMeasurements
             point.ExposedMeasurements.OrderByDescending(sample => sample.Id).Select(sample => sample.Timestamp).First(),
             point.ExposedMeasurements.OrderByDescending(sample => sample.Id).Select(sample => sample.Id).First(),
             point.ExposedMeasurements.OrderByDescending(sample => sample.Id).Skip(1).Select(sample => (long?)sample.Id)
-                .FirstOrDefault()));
+                .FirstOrDefault(),
+            point.DeviceId));
 
     public static OperationsMeasurement ToDisplay(
         StoredOperationsPoint point,

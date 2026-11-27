@@ -5,6 +5,7 @@ const svgNs = "http://www.w3.org/2000/svg";
 const shortTime = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", day: "numeric", month: "short" });
 const dayFormat = date => shortTime.format(date);
 const barDateFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", day: "numeric" });
+const weekday = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", weekday: "short" });
 const dayKey = value => typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value) ? Date.parse(value) : NaN;
 const valid = Number.isFinite;
 
@@ -29,7 +30,7 @@ function svg(tag, attributes) {
 
 /** Project the observed points onto a common time axis and split discontinuities. */
 export function linePlot(series, {
-  label, range, minimum, maximum, gap = Infinity, contiguous = () => true, height = 50,
+  label, range, minimum, maximum, gap = Infinity, contiguous = () => true, height = 50, marker,
 } = {}) {
   const sorted = series.map(({ points, tone }) => ({
     points: points.filter(point => valid(point.x)).toSorted((a, b) => a.x - b.x), tone,
@@ -71,10 +72,15 @@ export function linePlot(series, {
       d: paths.join(" "), "vector-effect": "non-scaling-stroke", class: "ow-chart-line " + tone,
     }));
   }
+  if (valid(marker) && marker >= left && marker <= right) {
+    const current = x({ x: marker });
+    graph.append(svg("line", { x1: current, x2: current, y1: 0, y2: height,
+      "vector-effect": "non-scaling-stroke", class: "ow-chart-now" }));
+  }
   return graph;
 }
 
-export function lineChart(series, { label, low, high, format = num, dates = [], dateFormat = dateLabel, ...options }) {
+export function lineChart(series, { label, low, high, format = num, dates = [], dateFormat = dateLabel, notice, ...options }) {
   const figure = el("figure", "ow-chart ow-line-chart");
   const graph = linePlot(series, { label, minimum: low, maximum: high, ...options });
   if (!graph) {
@@ -86,7 +92,8 @@ export function lineChart(series, { label, low, high, format = num, dates = [], 
   const lower = low ?? Math.min(...values);
   const yAxis = el("div", "ow-y-axis", axisLabel(format, upper), upper === lower ? null : axisLabel(format, lower));
   const xAxis = el("div", "ow-x-axis", ...[...new Set(dates)].map(date => axisLabel(dateFormat, date)));
-  figure.append(el("div", "ow-line-grid", yAxis, el("div", "ow-plot", graph)), xAxis);
+  figure.append(el("div", "ow-line-grid", yAxis, el("div", "ow-plot", graph,
+    notice && el("span", "ow-chart-notice", notice))), xAxis);
   return figure;
 }
 
@@ -95,35 +102,55 @@ export function daySeries(rows, dates, read) {
   return dates.map(x => ({ x, y: values.get(x) }));
 }
 
-export function barChart(series, dates, { label, format = num } = {}) {
+export function barChart(series, dates, {
+  label, format = num, weekdays = false, highlightToday = false, valueLabels = false, sparseTicks = false,
+  signed = false, missing = "Historik saknas",
+} = {}) {
   const figure = el("figure", "ow-chart ow-bar-chart");
   const values = series.flatMap(line => line.points.map(point => point.y)).filter(valid);
   if (!values.length) {
-    figure.append(el("p", "ow-empty ow-chart-missing", "Historik saknas"));
+    figure.append(el("p", "ow-empty ow-chart-missing", missing));
     return figure;
   }
   const high = Math.max(0, ...values);
+  const low = signed ? Math.min(0, ...values) : 0;
+  const span = high - low;
+  const baseline = span ? -low / span : 0;
   const entries = dates.map((date, index) => {
     const bars = series.map(({ points, name, tone }) => {
       const value = points[index]?.y;
       const bar = el("span", "ow-day-bar " + tone);
       bar.dataset.kind = !valid(value) ? "unknown" : value === 0 ? "zero" : "value";
-      bar.style.setProperty("--height", valid(value) && high > 0 ? value / high * 100 + "%" : "0%");
-      bar.setAttribute("aria-label", (name ? name + " " : "") + (valid(value) ? format(value) : "saknas"));
+      const height = valid(value) && span > 0 ? Math.abs(value) / span : 0;
+      bar.style.setProperty("--height", height * 100 + "%");
+      if (signed) bar.style.setProperty("--bar-bottom", (valid(value) && value < 0 ? baseline - height : baseline) * 100 + "%");
+      bar.setAttribute("aria-label", (name ? name + " " : "") + (valid(value) ? format(value) : (weekdays || sparseTicks ? "Missing" : "saknas")));
+      if (valueLabels && value > 0) bar.dataset.label = format(value);
       return bar;
     });
-    return el("div", "ow-day-group", ...bars);
+    const group = el("div", "ow-day-group", ...bars);
+    if (highlightToday && index === dates.length - 1) group.dataset.today = "";
+    return group;
   });
-  const axis = el("div", "ow-y-axis", axisLabel(format, high), high > 0 ? axisLabel(format, 0) : null);
+  const axis = el("div", "ow-y-axis", axisLabel(format, high), high !== low ? axisLabel(format, low) : null);
   const plot = el("div", "ow-bar-grid", ...entries);
+  if (signed) {
+    figure.dataset.signed = "";
+    plot.style.setProperty("--bar-baseline", baseline * 100 + "%");
+  }
   const days = el("div", "ow-bar-dates", ...dates.map((date, index) => {
     const showMonth = index === 0 || new Date(date).getUTCDate() === 1;
-    const tick = axisLabel(showMonth ? dateLabel : barDateFormat.format, date);
-    tick.setAttribute("aria-label", dateLabel(date));
+    const showTick = !sparseTicks || index === 0 || index === dates.length - 1 || index % 10 === 0;
+    const formatter = weekdays ? weekday.format : showMonth && !sparseTicks ? dateLabel : barDateFormat.format;
+    const tick = axisLabel(showTick ? formatter : () => "", date);
+    if (highlightToday && index === dates.length - 1) tick.dataset.today = "";
+    if (showTick) tick.setAttribute("aria-label", dateLabel(date));
     return tick;
   }));
   figure.setAttribute("aria-label", label);
   figure.style.setProperty("--days", dates.length);
+  if (weekdays || sparseTicks || valueLabels) figure.dataset.refined = "";
+  if (valueLabels) figure.dataset.valueLabels = "";
   figure.append(axis, plot, days);
   return figure;
 }

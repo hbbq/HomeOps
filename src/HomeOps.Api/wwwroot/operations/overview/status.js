@@ -14,7 +14,7 @@ const conditions = [
   ["❄", "Lätt snöfall"], ["❄", "Snöfall"], ["❄", "Kraftigt snöfall"]
 ];
 
-export function statusBar(context, assessment) {
+export function statusBar(context, assessment, refined = false) {
   const weather = source(context, "weather");
   const forecast = source(context, "forecast");
   const readings = items(weather.data?.measurements);
@@ -50,24 +50,40 @@ export function statusBar(context, assessment) {
   homeOps.setAttribute("aria-label", context.connected === true ? "HomeOps ansluten" :
     context.connected === false ? "HomeOps frånkopplad" : "Ansluter till HomeOps");
 
-  return el("div", "status-grid",
-    el("div", "wall-clock", el("time", "clock-value", timeFormat.format(context.now)),
-      el("span", "wall-date", dateFormat.format(context.now))),
-    el("div", "status-weather",
-      el("span", "weather-symbol", condition?.[0] ?? "·"),
-      el("div", "status-field weather-observed",
-        el("span", "weather-temp", Number.isFinite(temperature?.value) ? num(temperature.value) + " °C" : "—"),
-        (temperature?.stale || weather.status !== "ready") &&
-          el("small", "", temperature?.stale && weather.status === "ready" ? "Inaktuell" : statusText(weather))),
-      el("div", "status-field",
-        el("strong", "", condition?.[1] ?? "Väderläge okänt"),
-        condition && el("small", "", "Prognos" + (forecast.status === "ready" ? "" : " · " + statusText(forecast).toLowerCase())))),
-    field("Vind", (wind?.value ?? period?.windSpeedMetersPerSecond) != null
-      ? num(wind?.value ?? period?.windSpeedMetersPerSecond) + " m/s" : "—",
-      fallbackWind ? "Prognos" : wind?.stale ? "Inaktuell" : weather.status === "ready" ? null : statusText(weather)),
-    field("Internet", internetStatus.status === "ready" ? connection[0] : statusText(internetStatus),
-      latency, internetStatus.status === "ready" ? connection[1] : "muted"),
-    field("BQ-tjänster", bqStatus.data ? running + "/" + services.length + " kör" : "—",
+  const clock = el("div", "wall-clock", el("time", "clock-value", timeFormat.format(context.now)),
+    el("span", "wall-date", dateFormat.format(context.now)));
+  const windValue = fallbackWind ? period.windSpeedMetersPerSecond : wind?.value;
+  const windField = field("Vind", Number.isFinite(windValue) ? num(windValue) + " m/s" : "—",
+    fallbackWind ? "Prognos" : wind?.stale ? "Inaktuell" : weather.status === "ready" ? null : statusText(weather));
+  if (refined) windField.classList.add("weather-wind");
+  const weatherState = forecast.status !== "ready" ? statusText(forecast) : null;
+  const conditionIndex = period?.weatherSymbol;
+  const weatherTone = conditionIndex <= 2 ? "clear" : conditionIndex <= 7 ? "cloud" : condition ? "rain" : "";
+  const symbol = el("span", "weather-symbol", condition?.[0] ?? "·");
+  if (refined) symbol.dataset.weather = weatherTone;
+  symbol.setAttribute("aria-hidden", "true");
+  const forecastField = el("div", "status-field weather-condition",
+    el("strong", "", condition?.[1] ?? "Väderläge okänt"),
+    condition && (!refined || weatherState) && el("small", "",
+      "Prognos" + (weatherState ? " · " + weatherState.toLowerCase() : "")));
+  if (condition) forecastField.setAttribute("aria-label", "Prognos · " + condition[1]);
+  const weatherGroup = el("div", "status-weather",
+    symbol, el("div", "status-field weather-observed",
+      el("span", "weather-temp", Number.isFinite(temperature?.value) ? num(temperature.value) + (refined ? "°" : " °C") : "—"),
+      (temperature?.stale || weather.status !== "ready") &&
+        el("small", "", temperature?.stale && weather.status === "ready" ? "Inaktuell" : statusText(weather))),
+    forecastField, refined && windField);
+  const online = internetStatus.status === "ready" && internet?.state === "online" && !internet.checking;
+  const internetUnknown = !["online", "partial", "dnsProblem", "outage"].includes(internet?.state);
+  const internetLabel = refined && (internetUnknown || internet?.checking)
+    ? internet?.checking ? "Kontrollerar" : "Okänd anslutning" : connection[0];
+  const internetField = refined && online
+    ? field("Internet", el("span", "internet-online", el("span", "internet-dot"), latency ?? "—"), null, "good")
+    : field("Internet", internetStatus.status === "ready" ? internetLabel : statusText(internetStatus),
+      latency, internetStatus.status === "ready" ? connection[1] : "muted");
+  return el("div", "status-grid" + (refined ? " status-refined" : ""),
+    clock, weatherGroup, !refined && windField, internetField,
+    field(refined ? "BQ" : "BQ-tjänster", bqStatus.data ? running + "/" + services.length + (refined ? "" : " kör") : "—",
       bqStatus.status !== "ready" ? statusText(bqStatus) : bqIssues ? "Avvikelse" : coverage ? "Ofullständigt" : null,
       bqIssues ? "warn" : "muted"),
     field("Attention", issueCount || assessment.complete ? String(issueCount) : "—", null,

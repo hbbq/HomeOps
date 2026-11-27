@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "revision": "9.5",
   "profiles": [
     "overview-a",
     "overview-c",
@@ -147,6 +148,24 @@
     {"source":"smhiWarnings","type":"weatherWarning"},
     {"source":"openAiUsage","type":"apiCostThreshold"}
   ],
+  "profilePresentation": {
+    "overview-d": {
+      "reserveEntries": ["oddmint.month-revenue", "oddmint.month-expense"],
+      "representations": {
+        "development.commits-local-today": "Dagens Local-stapel",
+        "development.commits-local-7d": "Local i diagramlegend",
+        "development.commits-published-7d": "GitHub i diagramlegend",
+        "workspace.dirty-count": "Ändradmarkering per repo",
+        "workspace.untracked": "Positivt värde, tom cell för bekräftat noll",
+        "workspace.ahead": "Positivt värde, tom cell för noll, streck för saknad trackingreferens",
+        "bq.services-count": "Global statusrad",
+        "overview.active-issue-count": "Global statusrad",
+        "codex.capacity.reference-pace": "Stapelmarkör och streckad referenslinje",
+        "openai.reported-cost-today": "Fast Today-plats med streck vid saknad rapportering",
+        "openai.credit-balance": "Visas när verifierat saldo finns"
+      }
+    }
+  },
   "entries": [
     {"id":"time.current","category":"P","label":"Klocka med sekunder","widget":"status","catalogIds":["clock.wall"],"source":"serverTime"},
     {"id":"time.calendar","category":"P","label":"Datum och veckodag","widget":"status","catalogIds":["clock.wall"],"source":"serverTime"},

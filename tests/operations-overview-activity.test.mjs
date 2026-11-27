@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { groupActivity } from "../src/HomeOps.Api/wwwroot/operations/overview/activity-groups.js";
+import { groupActivity, selectActivityRows } from "../src/HomeOps.Api/wwwroot/operations/overview/activity-groups.js";
 
 const time = minutes => new Date(Date.UTC(2026, 10, 27, 10, minutes)).toISOString();
 const start = (id, minute, properties = {}) => Object.freeze({
@@ -65,4 +65,28 @@ test("Activity sorts actual and observed timestamps and supports disabled groupi
   const tie = start("tie", 20, { observedAt: time(58) });
   assert.deepEqual(groupActivity([tie, observedLate, newest], 0).map(group => [group.event.id, group.count]),
     [["newest", 1], ["observed-late", 1], ["tie", 1]]);
+});
+
+test("D limits routine starts and restarts after grouping and sorts selected events newest first", () => {
+  const now = Date.parse("2026-11-27T10:00:00Z");
+  const at = (id, source, type, minutes, severity = "info") => ({
+    id, source, type, project: id, severity, origin: "event", text: id,
+    sourceTime: new Date(now - minutes * 60_000).toISOString(), observedAt: new Date(now).toISOString(),
+  });
+  const candidates = [
+    at("old", "gitHub", "releasePublished", 25 * 60),
+    at("newer", "codexCapacity", "capacityReset", 25), at("delivery", "gitHub", "pullRequestMerged", 20),
+    at("start1", "agentController", "implement_started", 1), at("start2", "agentController", "implement_started", 2),
+    at("start3", "agentController", "implement_started", 3), at("unexpected", "agentController", "implement_started", 4, "error"),
+    at("restart1", "services", "serviceRestarted", 5), at("restart2", "services", "serviceRestarted", 6),
+    at("restart3", "services", "serviceRestarted", 7), at("recovery", "services", "serviceRecovered", 15),
+  ];
+  const options = { activityImplementationLimit: 2, activityRestartLimit: 2, activityPriorityHours: 24 };
+  const grouped = groupActivity(candidates, 45);
+  assert.deepEqual(selectActivityRows(grouped, now, options, 8).map(row => row.event.id),
+    ["start1", "start2", "unexpected", "restart1", "restart2", "recovery", "delivery", "newer"]);
+  assert.deepEqual(selectActivityRows(grouped, now, options, 3).map(row => row.event.id), ["unexpected", "recovery", "delivery"]);
+  assert.deepEqual(selectActivityRows(grouped, now, { ...options, activityPriorityHours: 0 }, 2).map(row => row.event.id),
+    ["start1", "start2"]);
+  assert.equal(candidates.length, 11);
 });

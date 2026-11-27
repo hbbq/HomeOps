@@ -6,7 +6,12 @@
   "presentation": {
     "wakaTimeProjects": 6,
     "activityGroupMinutes": 45,
-    "openAiProjectAliases": {}
+    "openAiProjectAliases": {},
+    "capacityLowPercent": 10,
+    "capacityPaceTolerance": 5,
+    "activityImplementationLimit": 2,
+    "activityRestartLimit": 2,
+    "activityPriorityHours": 24
   },
   "profiles": [
     {
@@ -271,36 +276,38 @@
     {
       "id": "overview-d",
       "columns": [
-        29,
-        40,
-        1,
-        30
+        543,
+        370.4,
+        370.4,
+        18.7,
+        561.6
       ],
       "rows": [
-        823,
-        150
+        312,
+        500.5,
+        149.5
       ],
       "groups": [
         {
           "column": 1,
           "row": 1,
           "columnSpan": 1,
-          "rowSpan": 1,
+          "rowSpan": 2,
           "axis": "vertical",
           "widgets": [
             {
               "id": "home",
-              "variant": "wide",
+              "variant": "refined",
               "weight": 132
             },
             {
               "id": "workspace",
-              "variant": "table",
+              "variant": "refined",
               "weight": 273
             },
             {
               "id": "development",
-              "variant": "compact",
+              "variant": "refined",
               "weight": 395
             }
           ]
@@ -314,74 +321,92 @@
           "widgets": [
             {
               "id": "capacity",
-              "variant": "wide",
-              "weight": 196
-            },
-            {
-              "id": "codex",
-              "variant": "wide",
-              "weight": 392
-            },
-            {
-              "id": "openai",
-              "variant": "wide",
-              "weight": 212
+              "variant": "half",
+              "weight": 1
             }
           ]
         },
         {
           "column": 3,
           "row": 1,
+          "columnSpan": 1,
+          "rowSpan": 1,
+          "axis": "vertical",
+          "widgets": [
+            {
+              "id": "openai",
+              "variant": "half",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "column": 2,
+          "row": 2,
           "columnSpan": 2,
           "rowSpan": 1,
           "axis": "vertical",
           "widgets": [
             {
-              "id": "agent",
-              "variant": "compact",
-              "weight": 241
-            },
-            {
-              "id": "resident",
-              "variant": "roomy",
-              "weight": 172
-            },
-            {
-              "id": "oddmint",
-              "variant": "compact",
-              "weight": 158
-            },
-            {
-              "id": "bq",
-              "variant": "roomy",
-              "weight": 221
-            }
-          ]
-        },
-        {
-          "column": 1,
-          "row": 2,
-          "columnSpan": 3,
-          "rowSpan": 1,
-          "axis": "vertical",
-          "widgets": [
-            {
-              "id": "activity",
-              "variant": "wide",
+              "id": "codex",
+              "variant": "refined",
               "weight": 1
             }
           ]
         },
         {
           "column": 4,
-          "row": 2,
+          "row": 1,
+          "columnSpan": 2,
+          "rowSpan": 2,
+          "axis": "vertical",
+          "widgets": [
+            {
+              "id": "agent",
+              "variant": "refined",
+              "weight": 241
+            },
+            {
+              "id": "resident",
+              "variant": "refined",
+              "weight": 172
+            },
+            {
+              "id": "oddmint",
+              "variant": "refined",
+              "weight": 158
+            },
+            {
+              "id": "bq",
+              "variant": "refined",
+              "weight": 221
+            }
+          ]
+        },
+        {
+          "column": 1,
+          "row": 3,
+          "columnSpan": 4,
+          "rowSpan": 1,
+          "axis": "vertical",
+          "widgets": [
+            {
+              "id": "activity",
+              "variant": "refined",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "column": 5,
+          "row": 3,
           "columnSpan": 1,
           "rowSpan": 1,
           "axis": "vertical",
           "widgets": [
             {
               "id": "attention",
-              "variant": "compact",
+              "variant": "refined",
               "weight": 1
             }
           ]

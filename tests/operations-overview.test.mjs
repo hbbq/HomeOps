@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createAttention, selectActivity } from "../src/HomeOps.Api/wwwroot/operations/overview/issues.js";
+import { activityTimestamp, attentionPresentation } from "../src/HomeOps.Api/wwwroot/operations/overview/monitor-presentation.js";
 import { resolveProfile, variants } from "../src/HomeOps.Api/wwwroot/operations/overview/profile.js";
 import { openAiProjectLabel, quotaReference, serviceStatus, tokenCount, wakaDuration, wakaProjectRows, widgets } from
   "../src/HomeOps.Api/wwwroot/operations/overview/widgets.js";
@@ -33,6 +34,9 @@ test("layout validation rejects broken dimensions, variants, missing widgets and
     value => value.profiles[0].groups[0].widgets.pop(),
     value => value.presentation.wakaTimeProjects = 0,
     value => value.presentation.activityGroupMinutes = 181,
+    value => value.presentation.activityImplementationLimit = 9,
+    value => value.presentation.activityPriorityHours = -1,
+    value => value.presentation.capacityLowPercent = 101,
     value => value.presentation.openAiProjectAliases = { proj_example: "" },
   ]) {
     const invalid = structuredClone(config);
@@ -63,6 +67,12 @@ test("Overview D shares presentation options and has its own columns and common 
   alternative.presentation.openAiProjectAliases = { proj_example: "Verifierat projektnamn" };
   const profile = resolveProfile(alternative, "overview-d");
   assert.deepEqual(profile.presentation, alternative.presentation);
+  const middle = profile.groups.filter(group => group.column === 2 || group.column === 3);
+  assert.deepEqual(middle.map(({ row, column, columnSpan, widgets: [widget] }) =>
+    [row, column, columnSpan, widget.id, widget.variant]), [
+    [1, 2, 1, "capacity", "half"], [1, 3, 1, "openai", "half"], [2, 2, 2, "codex", "refined"],
+  ]);
+  assert.ok((profile.columns[1] + profile.columns[2]) / profile.columns.reduce((sum, n) => sum + n) > .39);
   const footer = profile.groups.filter(group => group.row === profile.rows.length);
   assert.deepEqual(footer.flatMap(group => group.widgets.map(widget => widget.id)), ["activity", "attention"]);
 });
@@ -194,4 +204,37 @@ test("Oddmint pause uses confirmed dispatch evidence and excludes Quant-only sta
   const paused = { ...active, finance: { automationBudget: { paused: true } } };
   monitor.assess(snapshot(now + 2000, paused));
   assert.deepEqual(monitor.assess(snapshot(now + 3000, paused)).issues.map(issue => issue.id), ["oddmintMode:mode"]);
+});
+
+test("the versioned D selection retires permanent month economics only for D", () => {
+  assert.equal(manifest.revision, "9.5");
+  const selection = manifest.profilePresentation["overview-d"];
+  assert.deepEqual(selection.reserveEntries, ["oddmint.month-revenue", "oddmint.month-expense"]);
+  for (const id of selection.reserveEntries) assert.equal(manifest.entries.find(entry => entry.id === id).category, "P");
+  for (const id of Object.keys(selection.representations)) assert.ok(manifest.entries.some(entry => entry.id === id), id);
+  assert.equal(manifest.entries.find(entry => entry.id === "oddmint.revenue").category, "V");
+});
+
+test("Attention distinguishes complete and limited evidence and ranks discoveries by severity then recency", () => {
+  assert.deepEqual(attentionPresentation({ issues: [], complete: true }),
+    { rows: [], more: 0, limited: false, empty: "No active issues" });
+  assert.deepEqual(attentionPresentation({ issues: [], complete: false }),
+    { rows: [], more: 0, limited: true, empty: "No detected issues" });
+  const issues = [
+    { id: "warn-new", severity: "warning", since: now - 10, observedAt: now - 5 },
+    { id: "error-old", severity: "error", since: now - 50, observedAt: now - 40 },
+    { id: "error-new", severity: "error", since: now - 70, observedAt: now - 20 },
+    { id: "warn-new", severity: "warning", since: now - 10, observedAt: now - 5 },
+    { id: "warn-old", severity: "warning", since: now - 50, observedAt: now - 20 },
+  ];
+  const result = attentionPresentation({ issues, complete: false });
+  assert.deepEqual(result.rows.map(issue => issue.id), ["error-new", "error-old", "warn-new"]);
+  assert.equal(result.more, 1);
+  assert.equal(result.limited, true);
+});
+
+test("older events display the Stockholm date and retain the time", () => {
+  const reference = Date.parse("2026-11-27T23:30:00Z");
+  assert.equal(activityTimestamp("2026-11-27T23:10:00Z", reference), "00:10");
+  assert.match(activityTimestamp("2026-11-27T22:05:00Z", reference), /27.*11.*23:05/);
 });

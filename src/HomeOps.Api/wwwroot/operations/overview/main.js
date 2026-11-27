@@ -3,7 +3,10 @@ import { age, el, source, stamp } from "../hybrid/ui.js";
 import { resolveProfile, tracks } from "./profile.js";
 import { createAttention, selectActivity } from "./issues.js";
 import { statusBar } from "./status.js";
-import { groupActivity } from "./activity-groups.js";
+import { groupActivity, selectActivityRows } from "./activity-groups.js";
+import { oddmintHeading } from "./widgets-right.js";
+import { activityTimestamp, refinedAttentionList } from "./monitor-presentation.js";
+import { name } from "./widgets-ui.js";
 import { residentHeading, widgets } from "./widgets.js";
 
 const board = document.getElementById("board");
@@ -26,6 +29,10 @@ const secondsStamp = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockh
 const dateAndTime = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Europe/Stockholm", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
 });
+
+const shortEventText = {
+  implement_started: "Implementation started", serviceRestarted: "Service restarted",
+};
 
 await start().catch(error => {
   boot.replaceChildren(document.createTextNode("Overview kunde inte startas. " + error.message + " "),
@@ -50,6 +57,8 @@ async function start() {
   }
   const profile = resolveProfile(config, id);
   const monitor = createAttention(manifest);
+  const refined = id === "overview-d";
+  const presentation = { ...profile.presentation, batteryLowPercent: manifest.settings.battery.alarm };
   board.dataset.profile = id;
   board.style.setProperty("--status-height", profile.statusHeight + "px");
   board.style.setProperty("--gap", profile.gap + "px");
@@ -89,16 +98,24 @@ async function start() {
   function refresh(context) {
     latest = context;
     assessment = monitor.assess(context);
-    header.replaceChildren(statusBar(context, assessment));
+    header.replaceChildren(statusBar(context, assessment, refined));
     for (const { id: widget, variant, body, panel, heading } of entries) {
       try {
         if (widget === "resident") {
           heading.replaceChildren(titles.resident);
-          const indicator = residentHeading(context);
+          const indicator = residentHeading(context, variant);
           if (indicator) heading.append(indicator);
         }
-        const content = widget === "activity" ? activityList(context, variant, manifest, assessment, profile.presentation) :
-          widget === "attention" ? attentionList(context, assessment) : widgets[widget](context, variant, profile.presentation);
+        if (widget === "oddmint" && refined) heading.replaceChildren(titles.oddmint, oddmintHeading(context));
+        if (widget === "attention" && refined) {
+          heading.replaceChildren(titles.attention);
+          if (assessment.issues.length === 0 && !assessment.complete) {
+            heading.append(el("span", "attention-coverage", "Limited coverage"));
+          }
+        }
+        const content = widget === "activity" ? activityList(context, variant, manifest, assessment, presentation) :
+          widget === "attention" ? (refined ? refinedAttentionList(context, assessment) : attentionList(context, assessment)) :
+            widgets[widget](context, variant, presentation, assessment);
         body.replaceChildren(content);
         delete panel.dataset.failed;
       } catch (error) {
@@ -148,25 +165,34 @@ function activityList(context, variant, manifest, assessment, presentation) {
     weather.status === "ready" ? weather.data : null).filter(event => event.type !== "weatherWarning");
   const events = [...new Map([...sourceEvents, ...assessment.transitions].map(event => [event.id, event])).values()];
   const groups = groupActivity(events, presentation.activityGroupMinutes);
-  const capacity = variant === "wide" ? 8 : 5;
+  const refined = variant === "refined";
+  const capacity = variant === "compact" ? 5 : 8;
+  const shown = refined ? selectActivityRows(groups, context.now, presentation, capacity) : groups.slice(0, capacity);
   const list = el("ol", "activity-list");
-  for (const { event, count } of groups.slice(0, capacity)) {
+  for (const { event, count } of shown) {
     const date = event.sourceTime ?? event.observedAt;
     const relative = el("span", "event-age", age(date, context.now));
     relative.dataset.age = date;
     const marker = el("span", "event-mark " + (event.severity ?? "info"));
     marker.setAttribute("aria-label", event.severity === "error" ? "Fel" : event.severity === "warning" ? "Varning" : "Info");
-    const time = el("time", "event-time", stamp(date));
+    const timeLabel = refined ? activityTimestamp(date, context.now) : stamp(date);
+    const time = el("time", "event-time", timeLabel);
     time.dateTime = date;
-    if (count > 1) time.setAttribute("aria-label", "Senaste " + stamp(date));
+    if (count > 1 || event.sourceTime == null) {
+      time.setAttribute("aria-label", (event.sourceTime == null ? "Observerad " : "Senaste ") + timeLabel);
+    }
     const description = el("span", "event-description",
-      el("span", "event-text", event.text),
+      el("span", "event-text", refined ? (shortEventText[event.type] ?? event.text) : event.text),
       count > 1 && el("strong", "event-count", "×" + count));
-    list.append(el("li", "", marker, time, relative,
-      el("span", "event-system", [sourceNames[event.source] ?? event.source, event.project].filter(Boolean).join(" / ")),
-      description, event.sourceTime == null && el("span", "event-observed", "Obs.")));
+    const system = sourceNames[event.source] ?? event.source;
+    const subject = refined && event.project
+      ? el("span", "event-system", system + " / ", name(event.project, "", 24))
+      : el("span", "event-system", [system, event.project].filter(Boolean).join(" / "));
+    list.append(el("li", "", marker, time, relative, subject, description,
+      event.sourceTime == null && el("span", "event-observed", "Obs.")));
   }
-  return groups.length ? list : el("p", "muted empty-monitor", context.snapshot ? "Inga senaste händelser" : "Väntar på HomeOps");
+  return shown.length ? list : el("p", "muted empty-monitor",
+    context.snapshot ? (refined ? "No recent events" : "Inga senaste händelser") : "Väntar på HomeOps");
 }
 
 function diverseIssues(issues) {

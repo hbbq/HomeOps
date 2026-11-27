@@ -34,4 +34,19 @@ public sealed class OverviewSelectionTests
         Assert.All(activity.Latest(now), item => Assert.Equal("wakeCompleted", item.Type));
         Assert.Empty(activity.LatestOverview(now.AddDays(4)));
     }
+
+    [Fact]
+    public void OverviewExposesBoundedCandidatesWithoutChangingLegacyFeed()
+    {
+        var now = new DateTimeOffset(2026, 11, 27, 10, 0, 0, TimeSpan.Zero);
+        var activity = new OperationsActivity("", Path.GetTempPath(), NullLogger<OperationsActivity>.Instance);
+        var approved = Enumerable.Range(0, 140)
+            .Select(i => new OperationsEvent("restart:" + i, "services", "Service" + i, "serviceRestarted",
+                now.AddMinutes(-i), now, "info", "Restart", "event")).ToArray();
+
+        activity.Observe("services", "online", now, approved, null);
+
+        Assert.Equal(approved.Take(128).Select(item => item.Id), activity.LatestOverview(now).Select(item => item.Id));
+        Assert.Equal(approved.Take(6).Select(item => item.Id), activity.Latest(now).Select(item => item.Id));
+    }
 }

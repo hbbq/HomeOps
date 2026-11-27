@@ -146,6 +146,36 @@ public sealed class BqServicesTests
         Assert.Null(BqServiceEvidence.LocalEndpoint("http://localhost.example.test/"));
     }
 
+    [Theory]
+    [InlineData("", "notApplicable")]
+    [InlineData(",\"readyUrl\":null,\"readyJsonRpc\":false", "notApplicable")]
+    [InlineData(",\"readyUrl\":false", "unknown")]
+    [InlineData(",\"readyUrl\":1234", "unknown")]
+    [InlineData(",\"readyHeaders\":{}", "unknown")]
+    [InlineData(",\"readyMethod\":\"POST\"", "unknown")]
+    public async Task MissingProbeIsDistinctFromMalformedOrIncompleteReadinessSettings(string settings, string expected)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, $$"""
+                {"services":[{"name":"homeops","executable":"dotnet.exe","match":"HomeOps"{{settings}} }]}
+                """);
+            var registration = Assert.Single(BqServiceEvidence.ReadRegistry(path));
+            var evidence = BqServiceEvidence.Inspect(registration, new(Root, []), [LiveRoot]);
+            var handler = new ProbeHandler(HttpStatusCode.OK);
+            using var client = new HttpClient(handler);
+
+            Assert.Equal(expected, (await BqServicesOperationsSource.ReadinessAsync(
+                registration, evidence, [], client, CancellationToken.None)).Status);
+            Assert.Empty(handler.Methods);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void ExternalOddmintResourcesRequireUniqueListenerAndKnownBinary()
     {

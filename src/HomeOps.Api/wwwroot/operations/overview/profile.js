@@ -1,8 +1,8 @@
 export const variants = Object.freeze({
-  home: ["wide", "compact"], workspace: ["table"], development: ["wide", "compact"],
-  capacity: ["wide", "tower"], codex: ["wide"], openai: ["wide", "compact"],
-  agent: ["compact", "tower"], resident: ["table", "roomy"], oddmint: ["compact"], bq: ["compact", "roomy"],
-  activity: ["wide", "compact"], attention: ["compact"]
+  home: ["wide", "compact", "refined"], workspace: ["table", "refined"], development: ["wide", "compact", "refined"],
+  capacity: ["wide", "tower", "half"], codex: ["wide", "refined"], openai: ["wide", "compact", "half"],
+  agent: ["compact", "tower", "refined"], resident: ["table", "roomy", "refined"], oddmint: ["compact", "refined"], bq: ["compact", "roomy", "refined"],
+  activity: ["wide", "compact", "refined"], attention: ["compact", "refined"]
 });
 
 const positive = value => Number.isFinite(value) && value > 0 && value <= 4096;
@@ -10,7 +10,11 @@ const index = value => Number.isInteger(value) && value > 0;
 const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 
 function resolvePresentation(options) {
-  const defaults = { wakaTimeProjects: 6, activityGroupMinutes: 45, openAiProjectAliases: {} };
+  const defaults = {
+    wakaTimeProjects: 6, activityGroupMinutes: 45, openAiProjectAliases: {},
+    capacityLowPercent: 10, capacityPaceTolerance: 5,
+    activityImplementationLimit: 2, activityRestartLimit: 2, activityPriorityHours: 24,
+  };
   if (options === undefined) return defaults;
   if (!options || typeof options !== "object" || Array.isArray(options) ||
       Object.keys(options).some(key => !Object.hasOwn(defaults, key))) {
@@ -19,7 +23,9 @@ function resolvePresentation(options) {
   const presentation = { ...defaults, ...options };
   const { wakaTimeProjects, activityGroupMinutes, openAiProjectAliases: aliases } = presentation;
   if (!within(wakaTimeProjects, 1, 12) || !within(activityGroupMinutes, 0, 180) ||
-      !aliases || typeof aliases !== "object" || Array.isArray(aliases) ||
+      !within(presentation.capacityLowPercent, 0, 100) || !within(presentation.capacityPaceTolerance, 0, 100) ||
+      !within(presentation.activityImplementationLimit, 0, 8) || !within(presentation.activityRestartLimit, 0, 8) ||
+      !within(presentation.activityPriorityHours, 0, 72) || !aliases || typeof aliases !== "object" || Array.isArray(aliases) ||
       Object.entries(aliases).some(([key, name]) => !/^proj_[A-Za-z0-9_-]{1,99}$/.test(key) ||
         typeof name !== "string" || name.trim() !== name || name.length === 0 || name.length > 80 ||
         /[\u0000-\u001f\u007f]/u.test(name))) {

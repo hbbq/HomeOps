@@ -149,6 +149,14 @@ internal static partial class BqServiceEvidence
                     method = "unsupported";
                 }
             }
+            else if (new[] { "readyUrl", "readyMethod", "readyBody", "readyHeaders" }.Any(key =>
+                    service.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null) ||
+                service.TryGetProperty("readyJsonRpc", out var rpcWithoutEndpoint) &&
+                    rpcWithoutEndpoint.ValueKind is not (JsonValueKind.False or JsonValueKind.Null))
+            {
+                // A malformed endpoint or orphaned probe settings cannot prove a probe was intentionally omitted.
+                method = "unsupported";
+            }
             return new BqRegisteredService(name, executable, match, endpoint, method);
         }).ToArray();
     }

@@ -1,0 +1,111 @@
+.ow-home.ow-refined { gap: 3px; }
+.ow-home.ow-refined .ow-home-grid { column-gap: 10px; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
+.ow-home.ow-refined .ow-home-grid > li {
+  grid-template-columns: minmax(0, 1fr) auto minmax(18px, 23%);
+  gap: 5px;
+}
+.ow-home.ow-refined .ow-room-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ow-ink);
+  font-size: 13px;
+  line-height: 1.1;
+}
+.ow-room-label { min-width: 0; }
+.ow-home.ow-refined :is(.ow-name, .ow-room-quality) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ow-home.ow-refined .ow-room-value { font-size: 22px; line-height: 1.05; }
+.ow-home.ow-refined .ow-home-grid[data-dense] .ow-room-value { font-size: 20px; }
+.ow-home.ow-refined .ow-home-grid[data-many] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 7px;
+  grid-auto-rows: 18px;
+  align-content: center;
+}
+.ow-home.ow-refined .ow-home-grid[data-many] .ow-room-quality { display: none; }
+.ow-home.ow-refined .ow-home-grid[data-many] > li { gap: 3px; }
+.ow-home.ow-refined .ow-home-grid[data-many] .ow-room-value { font-size: 16px; }
+.ow-home.ow-refined .ow-home-grid[data-many] .ow-room-name { font-size: 11px; }
+.ow-home.ow-refined .ow-spark { height: 19px; --ow-teal: #8ce8d5; }
+.ow-home.ow-refined .ow-home-grid[data-many] .ow-spark { height: 12px; }
+.ow-home.ow-refined .ow-chart-line { stroke-width: 1.9; }
+.ow-home.ow-refined .ow-spark:not(:has(svg)) { visibility: hidden; }
+.ow-home.ow-refined .ow-note { line-height: 1.06; }
+.ow-room-flag { color: var(--ow-warn); flex: none; }
+.ow-sensor-flag { font-size: 13px; line-height: 1; }
+.ow-battery-flag {
+  position: relative;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  width: 10px;
+  height: 7px;
+}
+.ow-battery-flag::before, .ow-battery-flag::after {
+  content: "";
+  position: absolute;
+  background: currentColor;
+}
+.ow-battery-flag::before { width: 2px; top: 1px; bottom: 1px; left: 1px; }
+.ow-battery-flag::after { width: 2px; height: 3px; top: 1px; right: -3px; }
+
+.ow-workspace.ow-refined .ow-repo-table :is(th, td) { padding-block: 2px; }
+.ow-workspace.ow-refined .ow-repo-table tbody :where(th, td) { font-size: 14px; }
+.ow-workspace.ow-refined .ow-repo-table thead th { font-size: 12px; }
+.ow-workspace.ow-refined .ow-repo-table :where(th, td):nth-child(1) { width: 35%; }
+.ow-workspace.ow-refined .ow-repo-table :where(th, td):nth-child(2) { width: 31%; }
+.ow-workspace.ow-refined .ow-repo-table :where(th, td):nth-child(3) { width: 19%; }
+.ow-workspace.ow-refined .ow-repo-table :where(th, td):nth-child(4) { width: 15%; }
+.ow-workspace.ow-refined .ow-repo-table .ow-status { line-height: inherit; }
+.ow-workspace.ow-refined:has(.ow-note) .ow-repo-table :is(th, td) { padding-block: 1px; }
+.ow-workspace.ow-refined .ow-workspace-tables[data-dense] .ow-repo-table :is(th, td) {
+  font-size: 10.5px;
+  padding: 1px 2px;
+}
+.ow-workspace.ow-refined .ow-workspace-tables[data-dense] .ow-repo-table :is(th, td):nth-child(1) { width: 31%; }
+.ow-workspace.ow-refined .ow-workspace-tables[data-dense] .ow-repo-table :is(th, td):nth-child(2) { width: 25%; }
+.ow-workspace.ow-refined .ow-workspace-tables[data-dense] .ow-repo-table :is(th, td):nth-child(n+3) {
+  width: 22%;
+  white-space: nowrap;
+}
+.ow-workspace.ow-refined .ow-untracked { color: var(--ow-warn); }
+.ow-git-indicator {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--ow-warn);
+}
+.ow-git-indicator[data-tone="healthy"] { background: #6c9f92; }
+
+.ow-development.ow-refined {
+  display: grid;
+  grid-template-rows: 109px minmax(0, 1fr);
+  gap: 7px;
+}
+.ow-development.ow-refined:has(> .ow-section[data-dense]) { grid-template-rows: 91px minmax(0, 1fr); }
+.ow-development.ow-refined > .ow-section { gap: 4px; }
+.ow-development.ow-refined > .ow-section + .ow-section { padding-top: 6px; }
+.ow-development.ow-refined .ow-legend { align-items: baseline; font-size: 12px; gap: 4px 14px; }
+.ow-development.ow-refined .ow-legend .ow-subtitle { margin: 0; font-size: 12px; }
+.ow-development.ow-refined .ow-key strong:not(.ow-dim) { color: var(--ow-ink); }
+.ow-development.ow-refined .ow-bar-chart { --ow-axis: 40px; min-height: 39px; }
+.ow-development.ow-refined .ow-axis-label { color: #8096a5; }
+.ow-waka-header { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.ow-waka-header > .ow-subtitle { font-size: 13px; margin: 0; }
+.ow-development.ow-refined .ow-waka-header .ow-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(57%, 250px);
+  gap: 6px 15px;
+}
+.ow-development.ow-refined .ow-waka-header .ow-value { font-size: 26px; }
+.ow-development.ow-refined .ow-distribution-row { min-height: 16px; padding-block: 1px; }
+.ow-development.ow-refined [data-dense] .ow-distribution { gap: 0; }
+.ow-development.ow-refined [data-dense] .ow-distribution-row { min-height: 12px; padding-block: 0; font-size: 11px; }
+.ow-development.ow-refined [data-dense] .ow-waka-header .ow-value { font-size: 23px; }
+.ow-development.ow-refined .ow-note { line-height: 1.12; }

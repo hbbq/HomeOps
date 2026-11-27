@@ -259,7 +259,7 @@ internal sealed class OperationsActivity
             .ThenByDescending(item => item.ObservedAt).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray();
         Volatile.Write(ref _visible, sorted.Where(item => item.Source is not ("internet" or "smhiWarnings"))
             .Take(6).ToArray());
-        Volatile.Write(ref _overview, sorted.Where(OverviewSelection.Default.Includes).Take(32).ToArray());
+        Volatile.Write(ref _overview, sorted.Where(OverviewSelection.Default.Includes).Take(128).ToArray());
     }
 
     private void Save(DateTimeOffset now)

@@ -4,15 +4,22 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
 
-const [artifacts, live = "http://localhost:54110", mode] = process.argv.slice(2);
+const [artifacts, live = "http://localhost:54110", mode, snapshotPath, baselineRoot] = process.argv.slice(2);
 const ids = ["a", "c", "d"];
 assert.ok(artifacts, "Specify a screenshot directory.");
 await mkdir(resolve(artifacts), { recursive: true });
 const sourceRoot = new URL("../src/HomeOps.Api/wwwroot/operations/", import.meta.url);
 const manifest = await readFile(new URL("../docs/operations-center/overview-information-manifest.v1.json", import.meta.url), "utf8");
-const fixture = await fetch(live + "/api/operations/overview").then(response => { assert.ok(response.ok); return response.json(); });
+const fixture = snapshotPath ? JSON.parse(await readFile(snapshotPath, "utf8"))
+  : await fetch(live + "/api/operations/overview").then(response => { assert.ok(response.ok); return response.json(); });
+const baseline = baselineRoot ? {
+  root: pathToFileURL(resolve(baselineRoot, "src/HomeOps.Api/wwwroot/operations") + "/"),
+  manifest: await readFile(resolve(baselineRoot, "docs/operations-center/overview-information-manifest.v1.json"), "utf8"),
+} : null;
+let useBaseline = false;
 const edge = process.env.HYBRID_EDGE_PATH ?? "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const tempRoot = await realpath(tmpdir());
 const profile = await mkdtemp(join(tempRoot, "homeops-overview-browser-"));
@@ -40,13 +47,13 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (path === "/operations/overview/information-manifest.v1.json") {
-    respond("application/json", manifest);
+    respond("application/json", useBaseline ? baseline.manifest : manifest);
     return;
   }
   const name = /^\/operations\/overview-[acd]$/.test(path) ? "overview/display.html" : path.slice("/operations/".length);
   if (!/^(overview|hybrid)\/[a-z.0-9-]+\.(html|js|css|json)$/.test(name)) { res.writeHead(404).end(); return; }
   const types = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json" };
-  const content = await readFile(new URL(name, sourceRoot)).catch(() => undefined);
+  const content = await readFile(new URL(name, useBaseline ? baseline.root : sourceRoot)).catch(() => undefined);
   if (!content) { res.writeHead(404).end(); return; }
   respond(types[name.split(".").at(-1)], content);
 
@@ -71,86 +78,204 @@ try {
   await page.send("Emulation.setDeviceMetricsOverride", {
     width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false,
   });
+  if (baselineRoot) {
+    useBaseline = true;
+    await open(origin, "d");
+    await assertInventory(fixture);
+    await inspect("d", "before");
+    useBaseline = false;
+  }
   if (mode !== "fixtures") {
     for (const id of ids) {
       await open(live, id);
-      await assertInventory(fixture);
-      await inspect(id, "live");
+      await inspect(id, id === "d" ? "refined-live" : "live");
     }
   }
   for (const id of ids) {
     await open(origin, id);
     await assertInventory(fixture);
-    assert.ok(await page.evaluate(`[
-      "Mätserie · 24 h", "med ocommittat arbete", "Commits · 7 dagar", "Trend —",
-      "Driftstatus", "Runtime igång", "Cloudflare", "Google"
-    ].every(text => !document.getElementById("board").textContent.includes(text)) &&
+    assert.ok(await page.evaluate(`!document.querySelector('#board').textContent.includes("Commits · 7 dagar") &&
       !document.querySelector('[data-widget=bq]').textContent.includes("registrerade")`));
-    await inspect(id, id === "d" ? "comparison" : "refined");
+    await inspect(id, id === "d" ? "after" : "refined");
   }
 
-  state = groupedEvents(fixture);
+  state = healthy(fixture);
+  await open(origin, "d");
+  await assertEmptyAttention("No active issues", false);
+  assert.ok(await contains("agent", "Idle"));
+  assert.ok(await page.evaluate(`(() => {
+    const header = document.querySelector(".overview-status");
+    const weather = header.querySelector(".status-weather");
+    const condition = weather.querySelector(".weather-condition").getBoundingClientRect();
+    const wind = weather.querySelector(".weather-wind").getBoundingClientRect();
+    return header.getBoundingClientRect().height === 70 &&
+      getComputedStyle(header.querySelector(".clock-value")).fontSize === "48px" &&
+      wind.left - condition.right >= 0 && wind.left - condition.right <= 16;
+  })()`));
+  await assertCreditsSeparated();
+  assert.equal(await page.evaluate("document.querySelectorAll('.ow-window').length"), 1);
+  assert.equal(await page.evaluate("document.querySelectorAll('.ow-resident-table tbody tr').length"), 0);
+  await assertInventory(state);
+  await inspect("d", "verified-normal");
+
+  state = healthy(fixture);
+  state.sources.smhiWarnings.data.geographicCoverageComplete = false;
+  state.sources.agentHistory.data.idleConfirmed = false;
+  state.sources.codexCapacity.data.history = [];
+  state.sources.openAiUsage.data.today = [];
+  state.sources.openAiUsage.data.coverage.today = false;
+  state.sources.home.data.measurements.find(row => row.kind === "temperature").history = [];
+  await open(origin, "d");
+  await assertEmptyAttention("No detected issues", true);
+  assert.ok(await contains("agent", "Unknown"));
+  assert.ok(await page.evaluate(`document.querySelector('[data-widget=openai]').textContent.includes('Today') &&
+    [...document.querySelectorAll('[data-widget=openai] .ow-metric')].some(node =>
+      node.querySelector('.ow-label')?.textContent.startsWith('Today') && node.querySelector('.ow-value')?.textContent === '—') &&
+    !/credits/i.test(document.querySelector('[data-widget=openai]').textContent)`));
+  assert.ok(await page.evaluate("!document.querySelector('.ow-home-grid > li:first-child .ow-spark svg')"));
+  await inspect("d", "limited-coverage");
+
+  state = healthy(fixture);
+  const serviceStates = [
+    ["01-ready", true, "running", "ready", "healthy"],
+    ["02-no-probe", true, "running", "notApplicable", "no-probe"],
+    ["03-unknown", true, "running", "unknown", "attention"],
+    ["04-unready", true, "running", "unready", "error"],
+    ["05-stopped", false, "stopped", "notRunning", "muted"],
+    ["06-unknown-stop", false, "unknown", "notRunning", "attention"],
+    ["07-unexpected-stop", false, "running", "notRunning", "error"],
+  ];
+  state.sources.services.data.services = serviceStates.map(([name, running, expected, readiness]) =>
+    ({ name, running, expected, readiness, management: running ? "managed" : "none" }));
+  await open(origin, "d");
+  const bqRows = await page.evaluate(`[...document.querySelectorAll('[data-widget="bq"] li')].map(row => {
+    const indicator = row.querySelector(".ow-state-indicator");
+    return { tone: indicator.dataset.tone, color: getComputedStyle(indicator).color };
+  })`);
+  assert.deepEqual(bqRows.map(row => row.tone), serviceStates.map(row => row.at(-1)));
+  assert.equal(new Set(bqRows.map(row => row.color)).size, 5, "Unknown, failure, ready, no probe and stopped use distinct tones.");
+  await inspect("d", "bq-states");
+
+  state = groupedEvents(healthy(fixture));
   await open(origin, "d");
   const grouped = await page.evaluate(`Array.from(document.querySelectorAll(".activity-list li"), row => ({
     name: row.querySelector(".event-system")?.textContent,
     count: row.querySelector(".event-count")?.textContent,
-    time: row.querySelector(".event-time")?.dateTime
+    time: row.querySelector(".event-time")?.dateTime,
+    label: row.querySelector(".event-time")?.textContent,
+    top: row.getBoundingClientRect().top,
+    left: row.getBoundingClientRect().left,
   }))`);
   const anchor = Date.parse(fixture.serverTime);
-  assert.deepEqual(grouped.slice(0, 3), [
+  assert.deepEqual(grouped.slice(0, 3).map(({name, count, time}) => ({name, count, time})), [
     { name: "AgentController / QA Visible", count: "×3", time: new Date(anchor).toISOString() },
     { name: "BQ / QA service", count: "×2", time: new Date(anchor - 60000).toISOString() },
-    { name: "AgentController / Different project", time: new Date(anchor - 120000).toISOString() }
+    { name: "AgentController / Different project", count: undefined, time: new Date(anchor - 120000).toISOString() },
   ]);
-  assert.ok(await page.evaluate(`[...document.querySelectorAll(".activity-list .event-system")].slice(0, 3)
-    .every(node => node.scrollWidth <= node.clientWidth + 1)`));
-  await inspect("d", "grouping");
+  assert.equal(grouped.length, 8);
+  assert.deepEqual(grouped.map(row => row.time), grouped.map(row => row.time).toSorted().reverse());
+  assert.equal(grouped.filter(row => row.name.startsWith("AgentController /") && !row.name.includes("Owner")).length, 2);
+  assert.equal(grouped.filter(row => row.name.startsWith("BQ /") && !row.name.includes("Recovered")).length, 2);
+  assert.ok(grouped.some(row => row.label.length > 5));
+  assert.ok(grouped[3].top > grouped[0].top && grouped[4].left > grouped[0].left && grouped[4].top === grouped[0].top);
+  await inspect("d", "activity-feed");
 
   await page.send("Page.addScriptToEvaluateOnNewDocument", {
     source: "const originalSetTimeout = window.setTimeout; window.setTimeout = (fn, ms, ...args) => originalSetTimeout(fn, ms === 10000 ? 280 : ms, ...args);"
   });
-  state = stress(fixture);
+
+  const stressed = stress(healthy(fixture));
+  state = structuredClone(stressed);
+  state.sources.codexCapacity.data = structuredClone(fixture.sources.codexCapacity.data);
+  state.sources.resident.data = structuredClone(fixture.sources.resident.data);
+  await open(origin, "d");
+  assert.ok(await contains("agent", "Working") && await contains("agent", "QA ACTIVE"));
+  assert.ok(await contains("agent", "12m 38s"));
+  assert.ok(await page.evaluate(`(() => {
+    const agent = document.querySelector('[data-widget="agent"]');
+    const runs = [...agent.querySelectorAll(".ow-runs li")];
+    const queue = agent.querySelector(".ow-queues");
+    const values = [...queue.querySelectorAll(".ow-value")];
+    return runs.length === 4 && runs.every(run => run.getBoundingClientRect().bottom <= queue.getBoundingClientRect().top) &&
+      values.length === 5 && values.every(value => getComputedStyle(value).fontSize === "24px") &&
+      queue.getBoundingClientRect().bottom <= agent.querySelector(".ow-agent-outcomes").getBoundingClientRect().top;
+  })()`));
+  assert.ok(await page.evaluate(`[
+    '[data-widget="codex"] .ow-codex-distributions > :first-child .ow-distribution',
+    '[data-widget="openai"] .ow-distribution',
+    '[data-widget="development"] .ow-distribution'
+  ].every(selector => {
+    const names = [...document.querySelectorAll(selector + ' .ow-name')].map(node => node.textContent);
+    return names.length >= 7 && names.at(-1) === "Other";
+  })`));
+  await inspect("d", "active-work");
+
+  state = structuredClone(stressed);
+  state.sources.resident.data = structuredClone(fixture.sources.resident.data);
+  await open(origin, "d");
+  assert.equal(await page.evaluate("document.querySelectorAll('.ow-window').length"), 6);
+  assert.ok(await contains("capacity", "4%"));
+  await assertCreditsSeparated();
+  await inspect("d", "capacity-stress");
+
+  state = structuredClone(stressed);
+  state.sources.codexCapacity.data = structuredClone(fixture.sources.codexCapacity.data);
+  await open(origin, "d");
+  assert.ok(await page.evaluate("document.querySelectorAll('.ow-resident-table tbody tr').length > 2"));
+  await inspect("d", "resident-stress");
+
+  state = inventoryStress(stressed);
+  await open(origin, "d");
+  assert.ok(await contains("capacity", "more windows") && await contains("resident", "more instances") &&
+    await contains("workspace", "more repositories") && await contains("home", "more rooms") &&
+    await contains("bq", "more services"));
+  await inspect("d", "inventory-stress");
+
+  state = stressed;
   updateAttempts = true;
-  for (const id of ids) {
-    await open(origin, id);
-    await eventually(() => page.evaluate("document.querySelector('[data-widget=attention]').textContent.includes('ytterligare')"));
-    assert.ok(await page.evaluate("document.body.textContent.includes('QA ACTIVE')"));
-    await assertInventory(state);
-    assert.equal(await page.evaluate("document.querySelectorAll('.ow-capacity-list .ow-window').length"),
-      state.sources.codexCapacity.data.windows.length);
-    assert.ok(await page.evaluate("document.querySelector('[data-widget=codex]').textContent.includes('Övriga')"));
-    assert.ok(await page.evaluate("!document.body.textContent.includes('QUANT HIDDEN') && !document.body.textContent.includes('ROUTINE HIDDEN')"));
-    await inspect(id, "attention");
-  }
+  await open(origin, "d");
+  await eventually(() => contains("attention", "more"));
+  assert.ok(await contains("attention", "Limited coverage"));
+  assert.ok(await page.evaluate(`!!document.querySelector('[data-widget="attention"] .attention-list li') &&
+    !document.querySelector('[data-widget="attention"] .attention-coverage')`));
+  assert.ok(await contains("bq", "Not ready"));
+  assert.ok(await page.evaluate(`!!document.querySelector(".ow-battery-flag") &&
+    !!document.querySelector(".ow-sensor-flag") &&
+    document.querySelector("[data-widget=codex]").textContent.includes("3,2T")`));
+  assert.ok(await page.evaluate("!document.body.textContent.includes('QUANT HIDDEN') && !document.body.textContent.includes('ROUTINE HIDDEN')"));
+  await inspect("d", "attention");
+
   await page.evaluate(`window.overviewBefore = [...document.querySelectorAll(".panel")].map(node =>
     [node, JSON.stringify(node.getBoundingClientRect())]); true`);
   const before = apiRequests;
   state = null;
   await eventually(() => page.evaluate("document.querySelector('[data-connection=offline]')?.textContent.includes('Frånkopplad')"));
-  assert.ok(await page.evaluate("document.body.textContent.includes('QA ACTIVE')"));
-  state = missing(fixture);
+  assert.ok(await contains("agent", "Unknown"));
+  await inspect("d", "connection-offline");
+  state = healthy(fixture);
   await eventually(() => page.evaluate("document.querySelector('[data-connection=online]') !== null"));
   assert.ok(await page.evaluate(`window.overviewBefore.every(([node, rect]) =>
     node.isConnected && JSON.stringify(node.getBoundingClientRect()) === rect)`));
   assert.ok(apiRequests - before < 8, "One feed requests the cache, shared by all panels.");
+  await inspect("d", "connection-recovered");
+
+  state = missing(fixture);
   for (const id of ids) {
     await open(origin, id);
-    assert.ok(await page.evaluate("document.querySelector('[data-widget=codex]').textContent.includes('saknas')"));
     await inspect(id, "missing");
   }
 
   state = structuredClone(fixture);
-  const wx = state.sources.smhiWarnings;
-  wx.status = "ready";
-  wx.freshness = "fresh";
-  wx.data = { geographicCoverageComplete: true, retrievedAt: fixture.serverTime, warnings: [
-    { id: "qa-smhi", level: "ORANGE", levelLabel: "Orange varning", title: "Snöfall i kombination med vind",
-      area: "Syntetiskt område", publishedAt: fixture.serverTime, endsAt: null },
-  ] };
+  state.sources.smhiWarnings = { ...state.sources.smhiWarnings, status: "ready", freshness: "fresh", data: {
+    geographicCoverageComplete: true, retrievedAt: fixture.serverTime, warnings: [
+      { id: "qa-smhi", level: "ORANGE", levelLabel: "Orange varning", title: "Snöfall i kombination med vind",
+        area: "Syntetiskt område", publishedAt: fixture.serverTime, endsAt: null },
+    ],
+  } };
   for (const id of ids) {
     await open(origin, id);
-    assert.ok(await page.evaluate("document.querySelector('[data-widget=attention]').textContent.includes('Orange varning')"));
-    assert.ok(await page.evaluate("document.querySelector('[data-widget=attention]').textContent.includes('Tidskillnad mellan')"));
+    assert.ok(await contains("attention", "Orange varning"));
+    if (id !== "d") assert.ok(await contains("attention", "Tidskillnad mellan"));
     await inspect(id, "weather");
   }
 
@@ -182,13 +307,49 @@ async function open(origin, id) {
   await page.evaluate("document.fonts.ready.then(() => true)");
 }
 
+async function assertEmptyAttention(label, limited) {
+  const state = await page.evaluate(`(() => {
+    const panel = document.querySelector('[data-widget="attention"]');
+    const status = panel.querySelector(".attention-empty");
+    const body = panel.querySelector(".panel-body").getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(status);
+    const message = range.getBoundingClientRect();
+    return {
+      text: status.textContent,
+      centered: Math.abs((message.left + message.right - body.left - body.right) / 2) <= 2 &&
+        Math.abs((message.top + message.bottom - body.top - body.bottom) / 2) <= 2,
+      coverage: panel.querySelector(".panel-title .attention-coverage")?.textContent ?? null,
+    };
+  })()`);
+  assert.ok(state.text.includes(label));
+  assert.equal(state.centered, true);
+  assert.equal(state.coverage, limited ? "Limited coverage" : null);
+}
+
+async function assertCreditsSeparated() {
+  assert.ok(await page.evaluate(`(() => {
+    const footer = document.querySelector('[data-widget="capacity"] .ow-capacity-footer');
+    const credits = footer.querySelector(".ow-credits").getBoundingClientRect();
+    const reset = footer.querySelector(".ow-reset-credits").getBoundingClientRect();
+    const legend = footer.querySelector(".ow-legend").getBoundingClientRect();
+    return reset.left - credits.left > footer.getBoundingClientRect().width / 2 &&
+      credits.right <= legend.left && legend.right <= reset.left;
+  })()`));
+}
+
+function contains(widget, content) {
+  return page.evaluate(`document.querySelector('[data-widget=${widget}]')?.textContent.includes(${JSON.stringify(content)})`);
+}
+
 async function assertInventory(snapshot) {
   const { home, gitLocal, services, resident } = snapshot.sources;
   const expected = [home.data.measurements.filter(row => row.kind === "temperature").length,
     gitLocal.data.repositories.length, services.data.services.length,
     resident.data.instances.filter(row => row.enabled).length];
   const actual = await page.evaluate(`[
-    ".ow-home-grid > li", ".ow-repo-table tbody tr", ".ow-services > li", ".ow-resident-table tbody tr"
+    ".ow-home-grid > li", ".ow-repo-table tbody tr", ".ow-services > li",
+    ".ow-resident-table tbody tr, .ow-resident-instances > .ow-resident-instance"
   ].map(selector => document.querySelectorAll(selector).length)`);
   assert.deepEqual(actual, expected);
 }
@@ -232,6 +393,58 @@ async function inspect(id, scenario) {
   await writeFile(join(artifacts, "overview-" + id + "-" + scenario + ".png"), Buffer.from(data, "base64"));
 }
 
+function healthy(snapshot) {
+  const copy = structuredClone(snapshot);
+  const src = copy.sources;
+  const now = Date.parse(copy.serverTime);
+  for (const envelope of Object.values(src)) {
+    Object.assign(envelope, { status: "ready", freshness: "fresh", availability: "online",
+      lastAttemptAt: copy.serverTime, lastObservationAt: copy.serverTime });
+  }
+  for (const point of src.home.data.measurements) {
+    point.stale = false;
+    point.observationStatus = "confirmed";
+    if (point.kind === "battery") point.value = 85;
+  }
+  for (const integration of src.acquisition.data.integrations) integration.status = "online";
+  src.smhiWarnings.data.warnings = [];
+  src.smhiWarnings.data.geographicCoverageComplete = true;
+  for (const repo of src.gitLocal.data.repositories) {
+    const tree = repo.worktrees.find(row => row.kind === "primary");
+    Object.assign(tree, { status: "clean", conflictedFiles: 0, operation: null, untrackedFiles: 0, ahead: 0 });
+  }
+  const gh = src.gitHub.data;
+  gh.availableRepositories = gh.trackedRepositories;
+  gh.sevenDayCommits ??= 0;
+  src.agentController.data.stages.implementation_error = 0;
+  Object.assign(src.agentHistory.data, { active: [], recent: [], recurring: [],
+    idleConfirmed: true, hasCompleteToday: true, hasCompleteSevenDays: true, workObservedAt: copy.serverTime });
+  src.codexCapacity.data.source = "appServer";
+  src.codexCapacity.data.ordinaryUsageAllowed = true;
+  src.codexCapacity.data.windows = src.codexCapacity.data.windows.slice(0, 1);
+  setQuotaLevel(src.codexCapacity.data, src.codexCapacity.data.windows[0], 83);
+  src.codexCapacity.data.credits = { balance: 233.5 };
+  src.codexCapacity.data.resetCreditsAvailable = 4;
+  Object.assign(src.codexActivity.data.account, { isStale: false });
+  src.codexActivity.data.account.lifetimeTokens ??= 0;
+  Object.assign(src.openAiUsage.data, { monthCostAlertActive: false, costReportedThrough: copy.serverTime });
+  src.openAiUsage.data.days.forEach(day => { day.reported = true; });
+  for (const service of src.services.data.services) Object.assign(service, { running: true,
+    expected: "running", management: "managed", readiness: "ready", unmanagedCount: 0 });
+  Object.assign(src.internet.data, { state: "online", checking: false });
+  Object.assign(src.windows.data, { cpuPercent: 1, memoryUsedBytes: 1, memoryTotalBytes: 100 });
+  src.windows.data.disks.forEach(disk => { disk.freeBytes = disk.totalBytes; });
+  src.resident.data.runtimeStatus = "ready";
+  src.resident.data.connectors = [];
+  for (const instance of src.resident.data.instances) Object.assign(instance,
+    { running: true, activity: "idle", health: "healthy", failedWakesSevenDays: 0 });
+  src.oddmintBusiness.data.isDemo = false;
+  src.oddmintBusiness.data.overview.mode = "autonomous";
+  if (src.oddmintBusiness.data.finance?.automationBudget) src.oddmintBusiness.data.finance.automationBudget.paused = false;
+  copy.activity = [];
+  return copy;
+}
+
 function groupedEvents(snapshot) {
   const copy = structuredClone(snapshot);
   const base = Date.parse(snapshot.serverTime);
@@ -248,7 +461,14 @@ function groupedEvents(snapshot) {
     event(4, "agentController", "QA Visible", "implement_started", 12, start),
     event(5, "services", "QA service", "serviceRestarted", 20, restart),
     event(6, "agentController", "QA Visible", "implement_started", 37, start),
-    event(7, "agentController", "QA Visible", "implement_started", 46, start)
+    event(7, "agentController", "QA Visible", "implement_started", 46, start),
+    event(8, "services", "Second service", "serviceRestarted", 52, restart),
+    event(9, "services", "Third service", "serviceRestarted", 57, restart),
+    event(10, "gitHub", "ProjectDelve", "pullRequestMerged", 83, "PR merged"),
+    event(11, "agentController", "Owner decision", "ownerDecisionWaiting", 121, "Implementation decision"),
+    event(12, "services", "Recovered", "serviceRecovered", 212, "Service recovered"),
+    event(13, "gitHub", "Realm", "releasePublished", 1440, "Release published"),
+    event(14, "gitHub", "Stale priority", "workflowFailed", 2900, "Older workflow failure"),
   ];
   return copy;
 }
@@ -264,12 +484,28 @@ function stress(snapshot) {
     sources.gitLocal.data.repositories.push({ name: long + " " + index, id: "qa-" + index,
       worktrees: [{ ...item, status: "dirty", untrackedFiles: 987654321, ahead: 123456, conflictedFiles: 2 }] });
   }
+  const startedAgo = seconds => new Date(Date.parse(ts) - seconds * 1000).toISOString();
   sources.agentHistory.data.active = [
-    { stage: "implement", project: "QA ACTIVE " + long, startedAt: ts },
-    { stage: "review", project: "QA ACTIVE 2", startedAt: ts },
+    { stage: "implement", project: "QA ACTIVE " + long, startedAt: startedAgo(12 * 60 + 38) },
+    { stage: "review", project: "QA ACTIVE 2", startedAt: startedAgo(22 * 60 + 5) },
+    { stage: "investigate", project: "QA ACTIVE 3 " + long, startedAt: startedAgo(45) },
+    { stage: "triage", project: "QA ACTIVE 4 " + long, startedAt: startedAgo(154) },
   ];
+  const queue = sources.agentController.data;
+  Object.assign(queue.stages, { queued_investigation: 127, queued_implementation: 72,
+    awaiting_investigation_decision: 215, awaiting_implementation_decision: 131 });
+  queue.blocked = 109;
   sources.agentHistory.data.idleConfirmed = false;
+  sources.agentHistory.data.workObservedAt = ts;
+  const rooms = sources.home.data.measurements.filter(row => row.kind === "temperature");
+  const battery = sources.home.data.measurements.find(row => row.kind === "battery");
+  rooms[0].deviceId = battery.deviceId = 812;
+  battery.value = 8;
+  rooms[1].observationStatus = "failed";
+  rooms[1].stale = true;
+  sources.smhiWarnings.data.geographicCoverageComplete = false;
   const services = sources.services.data.services;
+  services[0].readiness = "unready";
   services.push(...[1, 2, 3].map(i => ({ name: long + " " + i, running: false, expected: "running",
     management: "none", readiness: "notRunning" })));
   const residents = sources.resident.data.instances;
@@ -279,14 +515,28 @@ function stress(snapshot) {
   const quota = sources.codexCapacity.data.windows[0];
   for (const index of [1, 2, 3, 4, 5]) {
     const id = "qa-" + index;
-    sources.codexCapacity.data.windows.push({ ...quota, id, label: "QA-kvot " + index,
-      usedPercent: index > 2 ? 58 : 96, remainingPercent: index > 2 ? 42 : 4 });
+    const window = { ...quota, id, label: "QA-kvot " + index };
+    sources.codexCapacity.data.windows.push(window);
     const history = sources.codexCapacity.data.history.filter(row => row.windowId === quota.id).slice(-12);
     sources.codexCapacity.data.history.push(...history.map(row => ({ ...row, windowId: id })));
+    setQuotaLevel(sources.codexCapacity.data, window, index > 2 ? 42 : 4);
   }
   sources.codexCapacity.data.ordinaryUsageAllowed = false;
-  sources.codexActivity.data.projects.push(...Array.from({ length: 12 }, (_, index) =>
-    ({ name: long + " " + index, tokens: 19001234 + index })));
+  sources.gitHub.data.coverage = false;
+  const codex = sources.codexActivity.data;
+  codex.todayTokens = 3_210_000_000;
+  codex.sevenDayTokens = 3_210_000_000_000;
+  codex.projects = Array.from({ length: 12 }, (_, index) =>
+    ({ name: long + " " + index, tokens: index === 0 ? 1_560_000_000_000 : 150_000_000_000 }));
+  const api = sources.openAiUsage.data;
+  api.monthProjects = Array.from({ length: 10 }, (_, index) => ({
+    name: long + " API " + index, amounts: [{ currency: "USD", amount: (10 - index) * 175 }],
+  }));
+  api.monthToDate = [{ currency: "USD", amount: 9625 }];
+  api.todayTokens = 2_482_000_000_000;
+  const waka = sources.wakaTime.data;
+  waka.projectBreakdown = Array.from({ length: 13 }, (_, index) => ({ name: "QA Project " + index, seconds: 7200 - index * 60 }));
+  waka.projectBreakdown.push({ name: "Unknown Project", seconds: 3600 });
   fixture.activity.unshift(
     { id: "oddmint-business:quant-123", source: "oddmintBusiness", project: "Operations", type: "boardDecision",
       text: "QUANT HIDDEN", sourceTime: ts, observedAt: ts, severity: "error" },
@@ -294,6 +544,38 @@ function stress(snapshot) {
       sourceTime: ts, observedAt: ts, severity: "info" }
   );
   return fixture;
+}
+
+function setQuotaLevel(capacity, window, remainingPercent) {
+  const usedPercent = 100 - remainingPercent;
+  Object.assign(window, { remainingPercent, usedPercent });
+  const active = capacity.history.filter(row => row.windowId === window.id &&
+    Math.abs(Date.parse(row.resetsAt) - Date.parse(window.resetsAt)) <= 2_000)
+    .toSorted((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  if (!active.length) return;
+  const delta = usedPercent - active.at(-1).usedPercent;
+  for (const row of active) row.usedPercent = Math.max(0, Math.min(100, row.usedPercent + delta));
+}
+
+function inventoryStress(snapshot) {
+  const copy = structuredClone(snapshot);
+  const { gitLocal, home, resident, services, codexCapacity } = copy.sources;
+  const append = (list, total, make) => {
+    for (let index = list.length; index < total; index++) list.push(make(index));
+  };
+  const long = "Syntetiskt extra långt namn";
+  const temp = home.data.measurements.find(row => row.kind === "temperature");
+  const tempCount = home.data.measurements.filter(row => row.kind === "temperature").length;
+  append(home.data.measurements, home.data.measurements.length + 17 - tempCount, index =>
+    ({ ...temp, pointId: 8000 + index, deviceId: 8000 + index, deviceName: long + index }));
+  append(gitLocal.data.repositories, 26, index => ({ ...gitLocal.data.repositories[0], id: "qa-more-" + index,
+    name: long + index }));
+  append(resident.data.instances, 12, index => ({ ...resident.data.instances[0], id: "qa-more-" + index,
+    enabled: true, name: long + index }));
+  append(services.data.services, 21, index => ({ ...services.data.services[0], name: long + index }));
+  const quota = codexCapacity.data.windows[0];
+  append(codexCapacity.data.windows, 10, index => ({ ...quota, id: "qa-more-" + index, label: long + index }));
+  return copy;
 }
 
 function missing(snapshot) {
