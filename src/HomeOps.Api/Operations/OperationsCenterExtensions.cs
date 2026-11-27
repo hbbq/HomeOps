@@ -1,0 +1,95 @@
+using System.Net;
+using Microsoft.Extensions.Options;
+
+namespace HomeOps.Api.Operations;
+
+internal static class OperationsCenterExtensions
+{
+    public static void AddOperationsCenter(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.Configure<OperationsOptions>(configuration.GetSection("Operations"));
+        services.AddHttpClient("OperationsOddmint", client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                UseProxy = false
+            });
+        AddTelemetryClient(services, "OperationsOpenAi");
+        AddTelemetryClient(services, "OperationsWakaTime");
+        AddTelemetryClient(services, "OperationsGitHub");
+        services.AddSingleton<LocalGitOperationsSource>();
+        services.AddSingleton<IOperationsSource>(provider => provider.GetRequiredService<LocalGitOperationsSource>());
+        services.AddSingleton<GitHubOperationsSource>();
+        services.AddSingleton<IOperationsSource>(provider => provider.GetRequiredService<GitHubOperationsSource>());
+        services.AddSingleton<IOperationsSource, GitComparisonSource>();
+        services.AddSingleton<ICodexAppServer, CodexAppServerClient>();
+        services.AddSingleton<IOperationsSource, CodexCapacitySource>();
+        services.AddSingleton<IOperationsSource, CodexActivitySource>();
+        services.AddSingleton<IOperationsSource, OpenAiUsageSource>();
+        services.AddSingleton<IOperationsSource, WakaTimeSource>();
+        services.AddSingleton<OperationsActivity>();
+        services.AddSingleton<IOperationsSource, HomeOperationsSource>();
+        services.AddSingleton<IOperationsSource, AcquisitionOperationsSource>();
+        services.AddSingleton<IOperationsSource, AgentControllerHistorySource>();
+        services.AddSingleton<IOperationsSource, WeatherOperationsSource>();
+        services.AddSingleton<IOperationsSource, ForecastOperationsSource>();
+        services.AddSingleton<IOperationsSource, AgentControllerOperationsSource>();
+        services.AddSingleton<IOperationsSource, OddmintOperationsSource>();
+        services.AddSingleton<IOperationsSource, OddmintBusinessSource>();
+        services.AddHttpClient("OperationsBqReadiness", client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                UseProxy = false
+            }).RemoveAllLoggers();
+        services.AddSingleton<BqServicesOperationsSource>();
+        services.AddSingleton<IOperationsSource>(provider => provider.GetRequiredService<BqServicesOperationsSource>());
+        services.AddSingleton<IOperationsSource, ResidentOperationsSource>();
+        services.AddSingleton<IOperationsSource, WindowsOperationsSource>();
+        services.AddSingleton<OperationsCollector>();
+        services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<OperationsCollector>());
+    }
+
+    private static void AddTelemetryClient(IServiceCollection services, string name)
+    {
+        services.AddHttpClient(name, client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false
+            })
+            .RemoveAllLoggers();
+    }
+
+    public static void MapOperationsCenter(this WebApplication app)
+    {
+        app.MapGet("/operations", (IWebHostEnvironment environment) =>
+        {
+            var page = environment.WebRootFileProvider.GetFileInfo("operations/index.html");
+            return page.Exists ? Results.File(page.CreateReadStream(), "text/html; charset=utf-8") : Results.NotFound();
+        }).ExcludeFromDescription();
+
+        app.MapGet("/operations/hybrid", (IWebHostEnvironment environment) =>
+        {
+            var page = environment.WebRootFileProvider.GetFileInfo("operations/hybrid/index.html");
+            return page.Exists ? Results.File(page.CreateReadStream(), "text/html; charset=utf-8") : Results.NotFound();
+        }).ExcludeFromDescription();
+
+        app.MapGet("/api/operations", (HttpContext context, OperationsCollector collector,
+            IOptions<OperationsOptions> options) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var address = context.Connection.RemoteIpAddress;
+            if (!options.Value.AllowRemoteAccess && (address is null ||
+                !IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address)))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            return Results.Ok(collector.Snapshot());
+        }).WithName("GetOperationsCenter").WithTags("Operations Center")
+          .WithSummary("Read the cached Operations Center display snapshot");
+    }
+}

@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "defaultProfile": "hybrid",
+  "profiles": [
+    {
+      "id": "hybrid",
+      "name": "Hybrid · 1920 × 1080",
+      "layout": {
+        "overviewPercent": 33,
+        "statusHeight": 82,
+        "aiHeight": 112,
+        "activityHeight": 104,
+        "gap": 11
+      },
+      "rotate": true,
+      "regions": {
+        "status": [
+          {
+            "id": "wall-clock",
+            "type": "clock",
+            "variant": "inline",
+            "weight": 17
+          },
+          {
+            "id": "wall-weather",
+            "type": "weather",
+            "variant": "inline",
+            "weight": 41
+          },
+          {
+            "id": "wall-host",
+            "type": "host",
+            "variant": "inline",
+            "weight": 28
+          },
+          {
+            "id": "wall-health",
+            "type": "health",
+            "variant": "inline",
+            "weight": 14
+          }
+        ],
+        "overview": [
+          {
+            "id": "home-temperatures",
+            "type": "temperatures",
+            "variant": "compact",
+            "weight": 10
+          },
+          {
+            "id": "bq-workspace",
+            "type": "workspace",
+            "variant": "compact",
+            "weight": 33,
+            "options": {
+              "scope": "primary"
+            }
+          },
+          {
+            "id": "controller-work",
+            "type": "agent",
+            "variant": "compact",
+            "weight": 19
+          },
+          {
+            "id": "oddmint-overview",
+            "type": "oddmint",
+            "variant": "compact",
+            "weight": 25
+          },
+          {
+            "id": "resident-overview",
+            "type": "resident",
+            "variant": "compact",
+            "weight": 13
+          }
+        ],
+        "ai": [
+          {
+            "id": "codex-quota",
+            "type": "capacity",
+            "variant": "compact",
+            "weight": 50
+          },
+          {
+            "id": "api-costs",
+            "type": "costs",
+            "variant": "compact",
+            "weight": 30
+          },
+          {
+            "id": "development-today",
+            "type": "wakatime",
+            "variant": "compact",
+            "weight": 20
+          }
+        ],
+        "activity": [
+          {
+            "id": "shared-activity",
+            "type": "activity",
+            "variant": "compact",
+            "weight": 1
+          }
+        ]
+      },
+      "scenes": [
+        {
+          "id": "development",
+          "name": "Development",
+          "theme": "Git & GitHub",
+          "durationSeconds": 40,
+          "condition": null,
+          "eventPriority": null,
+          "columns": 12,
+          "rowWeights": [
+            46,
+            54
+          ],
+          "widgets": [
+            {
+              "id": "development-commits",
+              "type": "commits",
+              "variant": "detail",
+              "placement": {
+                "column": 1,
+                "row": 1,
+                "width": 12,
+                "height": 1
+              }
+            },
+            {
+              "id": "linked-worktrees",
+              "type": "workspace",
+              "variant": "detail",
+              "placement": {
+                "column": 1,
+                "row": 2,
+                "width": 7,
+                "height": 1
+              },
+              "options": {
+                "scope": "linked",
+                "limit": 8
+              }
+            },
+            {
+              "id": "github-delivery",
+              "type": "delivery",
+              "variant": "detail",
+              "placement": {
+                "column": 8,
+                "row": 2,
+                "width": 5,
+                "height": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "quant-lab",
+          "name": "Quant Lab",
+          "theme": "Oddmint · forskning & simulerad handel",
+          "durationSeconds": 40,
+          "condition": null,
+          "eventPriority": null,
+          "columns": 12,
+          "rowWeights": [
+            1
+          ],
+          "widgets": [
+            {
+              "id": "paper-trading",
+              "type": "paper",
+              "variant": "detail",
+              "placement": {
+                "column": 1,
+                "row": 1,
+                "width": 7,
+                "height": 1
+              }
+            },
+            {
+              "id": "quant-coverage",
+              "type": "quant",
+              "variant": "detail",
+              "placement": {
+                "column": 8,
+                "row": 1,
+                "width": 5,
+                "height": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "infrastructure",
+          "name": "Infrastructure",
+          "theme": "Windows & BQ",
+          "durationSeconds": 30,
+          "condition": null,
+          "eventPriority": null,
+          "columns": 12,
+          "rowWeights": [
+            1
+          ],
+          "widgets": [
+            {
+              "id": "system-resources",
+              "type": "resources",
+              "variant": "detail",
+              "placement": {
+                "column": 1,
+                "row": 1,
+                "width": 7,
+                "height": 1
+              }
+            },
+            {
+              "id": "service-readiness",
+              "type": "services",
+              "variant": "detail",
+              "placement": {
+                "column": 8,
+                "row": 1,
+                "width": 5,
+                "height": 1
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

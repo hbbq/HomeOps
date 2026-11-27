@@ -1,0 +1,758 @@
+{
+  "schemaVersion": 1,
+  "displayProfile": "hybrid",
+  "catalog": "../../../investigations/operations-center/phase7/DATA_CATALOG.json",
+  "categories": {
+    "A": "permanent",
+    "B": "roterande detaljvy",
+    "C": "händelsestyrd presentation",
+    "D": "avvikelsepresentation",
+    "E": "normalt dold"
+  },
+  "unclassified": "Classification pending",
+  "entries": [
+    {
+      "id": "time.current",
+      "label": "Aktuell tid",
+      "area": "time",
+      "category": "A",
+      "widgetId": "wall-clock",
+      "catalogIds": [
+        "clock.wall"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "time.calendar",
+      "label": "Datum och veckodag",
+      "area": "time",
+      "category": "A",
+      "widgetId": "wall-clock",
+      "catalogIds": [
+        "clock.wall"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "home.indoor-room-temperature",
+      "label": "Aktuella temperaturer per rum",
+      "area": "home-weather",
+      "category": "A",
+      "widgetId": "home-temperatures",
+      "catalogIds": [
+        "home.points",
+        "home.point-quality"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "weather.outdoor-temperature",
+      "label": "Aktuell utetemperatur",
+      "area": "home-weather",
+      "category": "A",
+      "widgetId": "wall-weather",
+      "catalogIds": [
+        "weather.station"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "weather.symbol-condition",
+      "label": "Vädersymbol och väderläge",
+      "area": "home-weather",
+      "category": "A",
+      "widgetId": "wall-weather",
+      "catalogIds": [
+        "forecast.periods"
+      ],
+      "availability": "implemented",
+      "note": "Villkoret och symbolen kommer från närmaste prognosperiod. Stationsmätningen saknar observerat väderläge."
+    },
+    {
+      "id": "weather.near-term-forecast",
+      "label": "Prognos för kommande timmar",
+      "area": "home-weather",
+      "category": "A",
+      "widgetId": "wall-weather",
+      "catalogIds": [
+        "forecast.periods"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "astronomy.sunrise",
+      "label": "Soluppgång",
+      "area": "home-weather",
+      "category": "A",
+      "widgetId": "wall-weather",
+      "catalogIds": [],
+      "availability": "future-source",
+      "note": "Kandidat astro.sun-local."
+    },
+    {
+      "id": "astronomy.sunset",
+      "label": "Solnedgång",
+      "area": "home-weather",
+      "category": "A",
+      "widgetId": "wall-weather",
+      "catalogIds": [],
+      "availability": "future-source",
+      "note": "Kandidat astro.sun-local."
+    },
+    {
+      "id": "workspace.dirty-repos",
+      "label": "Repon med ocommittat arbete",
+      "area": "workspace",
+      "category": "A",
+      "widgetId": "bq-workspace",
+      "catalogIds": [
+        "git.workspace",
+        "git.worktrees"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "workspace.changed-files",
+      "label": "Unika ändrade filer per ordinarie repo",
+      "area": "workspace",
+      "category": "A",
+      "widgetId": "bq-workspace",
+      "catalogIds": [
+        "git.worktree-changes",
+        "git.worktrees"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "workspace.head-insertions",
+      "label": "Tillagda spårade rader relativt HEAD",
+      "area": "workspace",
+      "category": "A",
+      "widgetId": "bq-workspace",
+      "catalogIds": [
+        "git.lines"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "workspace.head-deletions",
+      "label": "Borttagna spårade rader relativt HEAD",
+      "area": "workspace",
+      "category": "A",
+      "widgetId": "bq-workspace",
+      "catalogIds": [
+        "git.lines"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "workspace.untracked-files",
+      "label": "Ospårade filer per ordinarie repo",
+      "area": "workspace",
+      "category": "A",
+      "widgetId": "bq-workspace",
+      "catalogIds": [
+        "git.worktree-changes"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "workspace.clean-repos",
+      "label": "Rena repon med känd status",
+      "area": "workspace",
+      "category": "A",
+      "widgetId": "bq-workspace",
+      "catalogIds": [
+        "git.worktrees"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "workspace.ahead-of-tracking",
+      "label": "Commits före senast kända upstream",
+      "area": "workspace",
+      "category": "A",
+      "widgetId": "bq-workspace",
+      "catalogIds": [
+        "git.sync"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.work-state",
+      "label": "Arbetar eller inget bekräftat arbete",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.active"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.verified-active-count",
+      "label": "Verifierade pågående körningar",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.active"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.work-stage",
+      "label": "Pågående arbetssteg",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.active"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.work-project",
+      "label": "Berört projekt när verifierat",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.active"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.work-duration",
+      "label": "Varaktighet för verifierad körning",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.active"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.queued-investigations",
+      "label": "Köade utredningar",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.queue",
+        "agent.stages"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.queued-implementations",
+      "label": "Köade implementationer",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.queue",
+        "agent.stages"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.investigation-decisions",
+      "label": "Väntande utredningsbeslut",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.queue",
+        "agent.stages"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.implementation-decisions",
+      "label": "Väntande implementationsbeslut",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.queue",
+        "agent.stages"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.blocked",
+      "label": "Blockerade objekt",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.queue"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.needs-input",
+      "label": "Behov av ytterligare underlag",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.stages"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.steps-today",
+      "label": "Produktiva flödessteg idag",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.runs"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "controller.deliveries-today",
+      "label": "Verifierade implementationer levererade till PR idag",
+      "area": "agent-controller",
+      "category": "A",
+      "widgetId": "controller-work",
+      "catalogIds": [
+        "agent.runs"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "capacity.remaining",
+      "label": "Återstående usage per kvotfönster",
+      "area": "codex",
+      "category": "A",
+      "widgetId": "codex-quota",
+      "catalogIds": [
+        "codex.capacity.windows"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "capacity.reset-countdown",
+      "label": "Tid till reset per kvotfönster",
+      "area": "codex",
+      "category": "A",
+      "widgetId": "codex-quota",
+      "catalogIds": [
+        "codex.capacity.windows"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "capacity.uniform-reference",
+      "label": "Förbrukad andel jämfört med jämn referenstakt",
+      "area": "codex",
+      "category": "A",
+      "widgetId": "codex-quota",
+      "catalogIds": [
+        "codex.capacity.windows"
+      ],
+      "availability": "conditional",
+      "note": "Härleds endast med känt fönster och giltig reset-tid. Jämn referens, ingen prognos."
+    },
+    {
+      "id": "cost.today",
+      "label": "Rapporterad API-kostnad idag",
+      "area": "openai",
+      "category": "A",
+      "widgetId": "api-costs",
+      "catalogIds": [
+        "openai.cost.windows",
+        "openai.cost.coverage"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "cost.month",
+      "label": "Rapporterad API-kostnad innevarande kalendermånad",
+      "area": "openai",
+      "category": "A",
+      "widgetId": "api-costs",
+      "catalogIds": [
+        "openai.cost.windows",
+        "openai.cost.coverage"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "waka.today",
+      "label": "Observerad utvecklingsaktivitet idag",
+      "area": "wakatime",
+      "category": "A",
+      "widgetId": "development-today",
+      "catalogIds": [
+        "wakatime.duration"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "infra.cpu",
+      "label": "CPU-belastning",
+      "area": "infrastructure",
+      "category": "A",
+      "widgetId": "wall-host",
+      "catalogIds": [
+        "windows.host"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "infra.ram-percent",
+      "label": "RAM-användning i procent",
+      "area": "infrastructure",
+      "category": "A",
+      "widgetId": "wall-host",
+      "catalogIds": [
+        "windows.host"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "infra.ram-amount",
+      "label": "Använt och totalt fysiskt RAM",
+      "area": "infrastructure",
+      "category": "A",
+      "widgetId": "wall-host",
+      "catalogIds": [
+        "windows.host"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "infra.services-running",
+      "label": "Körande BQ-tjänster",
+      "area": "infrastructure",
+      "category": "A",
+      "widgetId": "wall-host",
+      "catalogIds": [
+        "services.inventory"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "infra.services-registered",
+      "label": "Registrerade BQ-tjänster",
+      "area": "infrastructure",
+      "category": "A",
+      "widgetId": "wall-host",
+      "catalogIds": [
+        "services.inventory"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "infra.internet",
+      "label": "Internetanslutningens status",
+      "area": "infrastructure",
+      "category": "A",
+      "widgetId": "wall-host",
+      "catalogIds": [],
+      "availability": "future-source",
+      "note": "Kandidat net.reachability."
+    },
+    {
+      "id": "resident.active-identity",
+      "label": "Namn på aktiverade instanser",
+      "area": "resident",
+      "category": "A",
+      "widgetId": "resident-overview",
+      "catalogIds": [
+        "resident.instances"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "resident.active-work-state",
+      "label": "Faktiskt arbetsläge per aktiverad instans",
+      "area": "resident",
+      "category": "A",
+      "widgetId": "resident-overview",
+      "catalogIds": [
+        "resident.instances"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "resident.active-health",
+      "label": "Hälsa per aktiverad instans",
+      "area": "resident",
+      "category": "A",
+      "widgetId": "resident-overview",
+      "catalogIds": [
+        "resident.instances"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.hq-time",
+      "label": "Oddtime i originalformat",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.hq.clock"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.hq-period",
+      "label": "Aktuell arbetsperiod",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.hq.clock"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.hq-mode",
+      "label": "Företagets driftläge",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.hq.clock"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.hq-worker-name",
+      "label": "Medarbetarnas namn",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.hq.staff"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.hq-worker-state",
+      "label": "Medarbetarnas faktiska arbetsläge",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.hq.staff"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.hq-working",
+      "label": "Antal medarbetare som arbetar",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.hq.staff",
+        "oddmint.business.hq"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.hq-queued",
+      "label": "Totalt antal köade uppdrag",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.hq.staff",
+        "oddmint.business.hq"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.hq-mona",
+      "label": "Monas aktuella arbetsläge",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.hq.staff",
+        "oddmint.business.hq"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.board-ready",
+      "label": "Ärenden redo att påbörjas",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.operations.board"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.board-blocked",
+      "label": "Blockerade ärenden",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.operations.board"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.board-owner-decisions",
+      "label": "Ärenden med väntande ägarbeslut",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.operations.board"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.board-owner-other",
+      "label": "Ägarens övriga väntande åtgärder",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.operations.board"
+      ],
+      "availability": "partial",
+      "note": "Åtgärdslistans total visas separat. Snittet med ägarbesluten saknas, så disjunkt rest kan inte beräknas."
+    },
+    {
+      "id": "odd.board-initiatives",
+      "label": "Aktiva initiativ",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.operations.board"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.real-completed-utc",
+      "label": "Slutförda verkliga körningar idag UTC",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.business.hq",
+        "oddmint.business.daily"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "odd.quant-open-paper",
+      "label": "Öppna paper trading-experiment",
+      "area": "oddmint",
+      "category": "A",
+      "widgetId": "oddmint-overview",
+      "catalogIds": [
+        "oddmint.quant.inventory",
+        "oddmint.quant.paper"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "feed.recent",
+      "label": "Senaste relevanta gemensamma händelser",
+      "area": "shared",
+      "category": "A",
+      "widgetId": "shared-activity",
+      "catalogIds": [
+        "activity.events"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "feed.timestamp",
+      "label": "Händelsens tidpunkt",
+      "area": "shared",
+      "category": "A",
+      "widgetId": "shared-activity",
+      "catalogIds": [
+        "activity.events"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "feed.age",
+      "label": "Händelsens relativa ålder",
+      "area": "shared",
+      "category": "A",
+      "widgetId": "shared-activity",
+      "catalogIds": [
+        "activity.events"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "feed.source",
+      "label": "Händelsens källa",
+      "area": "shared",
+      "category": "A",
+      "widgetId": "shared-activity",
+      "catalogIds": [
+        "activity.events"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "feed.project",
+      "label": "Berört projekt när känt",
+      "area": "shared",
+      "category": "A",
+      "widgetId": "shared-activity",
+      "catalogIds": [
+        "activity.events"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "feed.severity",
+      "label": "Betydelse och allvarlighetsgrad",
+      "area": "shared",
+      "category": "A",
+      "widgetId": "shared-activity",
+      "catalogIds": [
+        "activity.events"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "feed.connection",
+      "label": "Anslutning mellan skärmen och HomeOps",
+      "area": "shared",
+      "category": "A",
+      "widgetId": "shared-activity",
+      "catalogIds": [
+        "quality.wallboard-connection"
+      ],
+      "availability": "implemented"
+    },
+    {
+      "id": "health.attention-count",
+      "label": "Aktuella problem som behöver uppmärksammas",
+      "area": "shared",
+      "category": "A",
+      "widgetId": "wall-health",
+      "catalogIds": [
+        "quality.source-state",
+        "services.inventory",
+        "services.readiness"
+      ],
+      "availability": "partial",
+      "note": "Den fasta raden visar bekräftade BQ-tjänsteavvikelser i tydligt märkt scope. Det finns inget verifierat totalantal över alla system."
+    }
+  ]
+}

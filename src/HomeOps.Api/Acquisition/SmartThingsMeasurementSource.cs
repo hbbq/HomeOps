@@ -10,7 +10,7 @@ public sealed class SmartThingsMeasurementSource(
     IHttpClientFactory httpClientFactory,
     IOptions<SmartThingsOptions> options,
     ILogger<SmartThingsMeasurementSource> logger,
-    IDbContextFactory<HomeOpsDbContext> dbContextFactory) : IMeasurementSource
+    IDbContextFactory<HomeOpsDbContext> dbContextFactory) : ITrackedMeasurementSource
 {
     private const string SourceName = "smartthings";
 
@@ -28,27 +28,66 @@ public sealed class SmartThingsMeasurementSource(
 
     private readonly SmartThingsOptions _options = options.Value;
 
-    public async Task<IReadOnlyCollection<MeasurementSample>> ReadAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyCollection<MeasurementSample>> ReadAsync(CancellationToken cancellationToken) =>
+        (await ReadCycleAsync(cancellationToken, captureInventoryFailure: false)).Samples;
+
+    string ITrackedMeasurementSource.SourceId => SourceName;
+
+    Task<AcquisitionReadResult> ITrackedMeasurementSource.ReadTrackedAsync(CancellationToken cancellationToken) =>
+        ReadCycleAsync(cancellationToken, captureInventoryFailure: true);
+
+    private async Task<AcquisitionReadResult> ReadCycleAsync(
+        CancellationToken cancellationToken, bool captureInventoryFailure)
     {
         var httpClient = httpClientFactory.CreateClient("SmartThings");
-        var devices = await GetDevicesAsync(httpClient, cancellationToken);
+        DateTimeOffset? inventoryContact = null;
+        IReadOnlyCollection<SmartThingsDevice> devices;
+        try
+        {
+            devices = await GetDevicesAsync(httpClient, time => inventoryContact = time, cancellationToken);
+        }
+        catch (Exception exception) when (captureInventoryFailure && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "Could not refresh SmartThings device inventory");
+            return new AcquisitionReadResult([], inventoryContact, FailedCount: 1,
+                Fault: AcquisitionReadResult.Failure(exception));
+        }
+
         var maxConcurrency = Math.Clamp(_options.MaxConcurrentDeviceReads, 1, 16);
         using var concurrency = new SemaphoreSlim(maxConcurrency, maxConcurrency);
+        var reads = await Task.WhenAll(devices.Select(ReadDeviceAsync));
+        var samples = reads.SelectMany(read => read.Samples).ToArray();
+        var listed = devices.Select(device => device.Id).ToHashSet(StringComparer.Ordinal);
+        var readDevices = reads.Where(read => read.Fault is null).Select(read => read.Id).ToHashSet(StringComparer.Ordinal);
+        var contact = reads.Select(read => read.ContactAt).Append(inventoryContact).Max();
+        var failed = reads.Length - readDevices.Count;
+        var missing = samples.Length == 0 && failed == 0 ? 1 : 0;
+        return new AcquisitionReadResult(samples, contact, listed, readDevices,
+            MissingCount: missing, FailedCount: failed,
+            Fault: AcquisitionReadResult.CombineFaults(reads.Select(read => read.Fault), missing));
 
-        var deviceReads = devices.Select(ReadDeviceAsync).ToArray();
-        var samples = await Task.WhenAll(deviceReads);
-        return samples.SelectMany(x => x).ToArray();
-
-        async Task<IReadOnlyCollection<MeasurementSample>> ReadDeviceAsync(SmartThingsDevice device)
+        async Task<DeviceRead> ReadDeviceAsync(SmartThingsDevice device)
         {
             await concurrency.WaitAsync(cancellationToken);
+            DateTimeOffset? contactedAt = null;
             try
             {
                 var escapedDeviceId = Uri.EscapeDataString(device.Id);
-                using var status = await GetJsonAsync(httpClient, $"devices/{escapedDeviceId}/status", cancellationToken);
+                using var status = await GetJsonAsync(httpClient, new Uri($"devices/{escapedDeviceId}/status", UriKind.Relative),
+                    time => contactedAt = time, cancellationToken);
+                if (status.RootElement.ValueKind != JsonValueKind.Object ||
+                    !status.RootElement.TryGetProperty("components", out var components) || components.ValueKind != JsonValueKind.Object)
+                {
+                    throw new InvalidDataException("SmartThings status has no components object.");
+                }
+
                 var mapped = MapStatus(device.Id, device.Name, status.RootElement, DateTimeOffset.UtcNow);
                 var contacts = mapped.Where(sample => sample.PointKey.EndsWith("/contactSensor/contact", StringComparison.Ordinal)).ToArray();
-                if (contacts.Length == 0 || device.LocationId is null) return mapped;
+                if (contacts.Length == 0 || device.LocationId is null)
+                {
+                    return new DeviceRead(device.Id, mapped, contactedAt);
+                }
+
                 try
                 {
                     await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
@@ -59,8 +98,9 @@ public sealed class SmartThingsMeasurementSource(
                         : new ContactHistoryProgress(stored.ContactHistoryCheckedAt, stored.ContactHistoryNextPage, stored.ContactHistoryScanStartedAt);
                     var history = await SmartThingsContactHistory.ReadAsync(httpClient, device.Id, device.LocationId,
                         contacts.Select(sample => sample.PointKey), progress, DateTimeOffset.UtcNow, cancellationToken);
-                    return mapped.Select(sample => history.TryGetValue(sample.PointKey, out var update)
+                    var enriched = mapped.Select(sample => history.TryGetValue(sample.PointKey, out var update)
                         ? sample with { ContactHistory = update } : sample).ToArray();
+                    return new DeviceRead(device.Id, enriched, contactedAt);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -68,11 +108,10 @@ public sealed class SmartThingsMeasurementSource(
                 }
                 catch (Exception exception)
                 {
-                    // Status polling must continue when history fails. No progress is returned
-                    // for this read, including any pages preceding the failure.
+                    // Contact-history backfill is independent of current status collection.
                     logger.LogWarning("Could not read contact history for device {DeviceId} ({ErrorType}); retaining history progress",
                         device.Id, exception.GetType().Name);
-                    return mapped;
+                    return new DeviceRead(device.Id, mapped, contactedAt);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -82,7 +121,7 @@ public sealed class SmartThingsMeasurementSource(
             catch (Exception exception)
             {
                 logger.LogWarning(exception, "Could not read SmartThings device {DeviceId}; continuing with other devices", device.Id);
-                return [];
+                return new DeviceRead(device.Id, [], contactedAt, AcquisitionReadResult.Failure(exception));
             }
             finally
             {
@@ -92,8 +131,7 @@ public sealed class SmartThingsMeasurementSource(
     }
 
     private async Task<IReadOnlyCollection<SmartThingsDevice>> GetDevicesAsync(
-        HttpClient httpClient,
-        CancellationToken cancellationToken)
+        HttpClient httpClient, Action<DateTimeOffset> onContact, CancellationToken cancellationToken)
     {
         var devices = new Dictionary<string, SmartThingsDevice>(StringComparer.Ordinal);
         var visitedPages = new HashSet<Uri>();
@@ -107,21 +145,24 @@ public sealed class SmartThingsMeasurementSource(
                 throw new InvalidOperationException("SmartThings device pagination returned a repeated page URL.");
             }
 
-            using var page = await GetJsonAsync(httpClient, pageUri, cancellationToken);
+            using var page = await GetJsonAsync(httpClient, pageUri, onContact, cancellationToken);
             var root = page.RootElement;
-            if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
             {
-                foreach (var item in items.EnumerateArray())
-                {
-                    var deviceId = GetNonEmptyString(item, "deviceId");
-                    if (deviceId is null)
-                    {
-                        continue;
-                    }
+                throw new InvalidDataException("SmartThings inventory has no items array.");
+            }
 
-                    var name = GetNonEmptyString(item, "label") ?? GetNonEmptyString(item, "name") ?? deviceId;
-                    devices.TryAdd(deviceId, new SmartThingsDevice(deviceId, name, GetNonEmptyString(item, "locationId")));
+            foreach (var item in items.EnumerateArray())
+            {
+                var deviceId = GetNonEmptyString(item, "deviceId");
+                if (deviceId is null)
+                {
+                    continue;
                 }
+
+                var name = GetNonEmptyString(item, "label") ?? GetNonEmptyString(item, "name") ?? deviceId;
+                devices.TryAdd(deviceId, new SmartThingsDevice(deviceId, name, GetNonEmptyString(item, "locationId")));
             }
 
             pageUri = GetNextPageUri(httpClient.BaseAddress, root);
@@ -172,7 +213,7 @@ public sealed class SmartThingsMeasurementSource(
                         unit = unitElement.GetString();
                     }
 
-                    var timestamp = collectionTime;
+                    DateTimeOffset? providerTimestamp = null;
                     if (attribute.Value.TryGetProperty("timestamp", out var timestampElement) &&
                         timestampElement.ValueKind == JsonValueKind.String &&
                         DateTimeOffset.TryParse(
@@ -181,7 +222,7 @@ public sealed class SmartThingsMeasurementSource(
                             DateTimeStyles.RoundtripKind,
                             out var sourceTimestamp))
                     {
-                        timestamp = sourceTimestamp;
+                        providerTimestamp = sourceTimestamp;
                     }
 
                     var pointName = component.Name == "main"
@@ -197,7 +238,11 @@ public sealed class SmartThingsMeasurementSource(
                         definition.Kind,
                         unit,
                         value,
-                        timestamp));
+                        providerTimestamp ?? collectionTime)
+                    {
+                        ConfirmedAt = collectionTime,
+                        ProviderReportedAt = providerTimestamp
+                    });
                 }
             }
         }
@@ -236,23 +281,17 @@ public sealed class SmartThingsMeasurementSource(
         return false;
     }
 
-    private async Task<JsonDocument> GetJsonAsync(
-        HttpClient httpClient,
-        Uri requestUri,
+    private static async Task<JsonDocument> GetJsonAsync(
+        HttpClient httpClient, Uri requestUri, Action<DateTimeOffset> onContact,
         CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
         using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
+        onContact(DateTimeOffset.UtcNow);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
     }
-
-    private Task<JsonDocument> GetJsonAsync(
-        HttpClient httpClient,
-        string requestUri,
-        CancellationToken cancellationToken) =>
-        GetJsonAsync(httpClient, new Uri(requestUri, UriKind.Relative), cancellationToken);
 
     private static Uri? GetNextPageUri(Uri? baseAddress, JsonElement root)
     {
@@ -290,4 +329,7 @@ public sealed class SmartThingsMeasurementSource(
         string? TrueValue = null,
         string? FalseValue = null);
     private sealed record SmartThingsDevice(string Id, string Name, string? LocationId);
+
+    private sealed record DeviceRead(string Id, IReadOnlyCollection<MeasurementSample> Samples,
+        DateTimeOffset? ContactAt, string? Fault = null);
 }

@@ -11,7 +11,11 @@ public sealed record MeasurementSample(
     decimal Value,
     DateTimeOffset Timestamp,
     bool StoreForEachTimestamp = false,
-    ContactHistoryUpdate? ContactHistory = null);
+    ContactHistoryUpdate? ContactHistory = null)
+{
+    internal DateTimeOffset? ConfirmedAt { get; init; }
+    internal DateTimeOffset? ProviderReportedAt { get; init; }
+}
 
 public sealed record ContactHistoryProgress(
     DateTimeOffset? CheckedAt = null,

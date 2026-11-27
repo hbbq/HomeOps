@@ -1,0 +1,370 @@
+/* Overview tables and lists use the same density when mounted in a scene. */
+.ov-empty {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ov-number {
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-state {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.15;
+  color: var(--muted);
+}
+
+.ov-state::before {
+  content: "";
+  inline-size: 5px;
+  block-size: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.ov-state[data-tone="good"] {
+  color: var(--green);
+}
+
+.ov-state[data-tone="info"],
+.ov-label-count[data-tone="info"] strong {
+  color: var(--accent);
+}
+
+.ov-state[data-tone="warn"],
+.ov-label-count[data-tone="warn"] strong {
+  color: var(--amber);
+}
+
+.ov-state[data-tone="bad"] {
+  color: var(--red);
+}
+
+.ov-temperatures, .ov-staff, .ov-residents, .ov-agent-runs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ov-temperatures {
+  display: flex;
+  justify-content: stretch;
+  gap: 6px;
+}
+
+.ov-room {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-inline: 7px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.ov-room:first-child {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+.ov-room span, .ov-room small, .ov-odd-clock > *,
+.ov-residents strong, .ov-worktree-name > *, .ov-agent-runs li span, .ov-staff strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ov-room span {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.05;
+}
+
+.ov-room-value {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  min-inline-size: 0;
+}
+
+.ov-room strong {
+  font-size: clamp(16px, 1.15vmin + 6px, 21px);
+  font-weight: 650;
+  line-height: 1;
+}
+
+.ov-room[data-tone="warn"] strong, .ov-room small {
+  color: var(--amber);
+}
+
+.ov-room-warning {
+  font-size: 10px;
+  line-height: 1;
+  flex: none;
+}
+
+.ov-workspace-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+  line-height: 1.1;
+}
+
+.ov-workspace-table tr > :first-child {
+  width: 26%;
+  text-align: start;
+  padding-inline-start: 0;
+}
+
+.ov-workspace-table tr > :nth-child(2) {
+  width: 14%;
+  text-align: start;
+}
+
+.ov-workspace-table tr > :nth-child(3),
+.ov-workspace-table tr > :nth-child(4),
+.ov-workspace-table tr > :nth-child(5),
+.ov-workspace-table tr > :nth-child(6),
+.ov-workspace-table tr > :nth-child(7) {
+  width: 12%;
+}
+
+.ov-workspace-table :is(th, td) {
+  padding: 0 6px;
+  height: 18px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-block-end: 1px solid var(--line);
+  text-align: end;
+}
+
+.ov-workspace-table tr > :last-child {
+  padding-inline-end: 0;
+}
+
+.ov-workspace-table tbody tr:last-child > * {
+  border-block-end: 0;
+}
+
+.ov-workspace-table thead th {
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--muted);
+}
+
+.ov-workspace-table tbody th {
+  font-weight: 600;
+}
+
+.ov-workspace-table[data-density="tight"] :is(th, td) {
+  height: 15px;
+  font-size: 11px;
+}
+
+.ov-workspace-table[data-scope="linked"] tr > :first-child {
+  width: 32%;
+}
+
+.ov-workspace-table[data-scope="linked"] tr > :nth-child(n + 3) {
+  width: auto;
+}
+
+.ov-workspace-table[data-scope="linked"] tbody :is(th, td) {
+  height: 29px;
+}
+
+.ov-worktree-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ov-worktree-name span, .ov-sync-status, .ov-workspace-note {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.ov-workspace-note {
+  margin: 3px 0 0;
+}
+
+.ov-agent-running {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 17px;
+  padding-block-end: 3px;
+}
+
+.ov-agent-runs {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-inline-size: 0;
+  gap: 7px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.ov-agent-runs li {
+  display: flex;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.ov-agent-runs strong {
+  white-space: nowrap;
+}
+
+.ov-agent-runs[data-more]::after {
+  content: attr(data-more);
+  flex: none;
+}
+
+.ov-agent-queues {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-block: 4px 5px;
+  border-block: 1px solid var(--line);
+}
+
+.ov-agent-group {
+  display: grid;
+  gap: 3px;
+  min-inline-size: 0;
+  padding-inline: 8px 0;
+  border-inline-start: 1px solid var(--line);
+}
+
+.ov-agent-group:first-child {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+.ov-agent-group h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.ov-label-count {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+  line-height: 1.15;
+}
+
+.ov-label-count span {
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ov-label-count strong {
+  font-size: 13px;
+  flex: none;
+}
+
+.ov-agent-today {
+  display: grid;
+  grid-template-columns: minmax(42px, .55fr) repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 10px;
+  padding-block-start: 4px;
+}
+
+.ov-agent-today > span {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ov-odd-clock {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, .95fr);
+  align-items: baseline;
+  justify-items: start;
+  gap: 6px;
+  padding-block-end: 5px;
+}
+
+.ov-odd-clock strong {
+  font-size: 13px;
+  letter-spacing: -.02em;
+  color: var(--accent);
+}
+
+.ov-odd-clock span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ov-staff {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  padding-block: 4px 5px;
+  border-block: 1px solid var(--line);
+}
+
+.ov-staff li, .ov-residents li {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.ov-staff strong, .ov-residents strong {
+  font-size: 12px;
+  line-height: 1.1;
+}
+
+.ov-staff .ov-state, .ov-residents .ov-state {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+}
+
+.ov-overflow {
+  align-content: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ov-odd-work {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 9px;
+  row-gap: 3px;
+  padding-block-start: 5px;
+}
+
+.ov-odd-work .ov-label-count {
+  align-items: start;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ov-odd-work .ov-label-count span {
+  max-width: 100%;
+}
+
+.ov-residents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(86px, 100%), 1fr));
+  gap: 6px;
+}

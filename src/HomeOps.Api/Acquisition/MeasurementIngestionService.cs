@@ -6,7 +6,8 @@ public sealed class MeasurementIngestionService(
     IEnumerable<IMeasurementSource> sources,
     MeasurementPersistenceService persistence,
     IOptions<AcquisitionOptions> options,
-    ILogger<MeasurementIngestionService> logger) : BackgroundService
+    ILogger<MeasurementIngestionService> logger,
+    AcquisitionHealthMonitor? health = null) : BackgroundService
 {
     private readonly IReadOnlyCollection<IMeasurementSource> _sources = sources.ToArray();
     private readonly TimeSpan _defaultInterval = TimeSpan.FromSeconds(
@@ -39,16 +40,32 @@ public sealed class MeasurementIngestionService(
 
             try
             {
-                var samples = await ReadSourcesAsync(
-                    dueSources,
-                    logger,
-                    stoppingToken,
-                    _maxConcurrentSourceReads);
-                var storedCount = await persistence.PersistAsync(samples, stoppingToken);
-                logger.LogInformation(
-                    "Stored {MeasurementCount} new measurements from {SourceCount} sources",
-                    storedCount,
-                    dueSources.Length);
+                var reads = await ReadResultsAsync(dueSources, logger, stoppingToken, _maxConcurrentSourceReads);
+                var persisted = false;
+                try
+                {
+                    var samples = reads.SelectMany(read => read.Result.Samples).ToArray();
+                    var storedCount = await persistence.PersistAsync(samples, stoppingToken);
+                    persisted = true;
+                    logger.LogInformation(
+                        "Stored {MeasurementCount} new measurements from {SourceCount} sources",
+                        storedCount,
+                        dueSources.Length);
+                }
+                finally
+                {
+                    if (!stoppingToken.IsCancellationRequested && health is not null)
+                    {
+                        var clock = DateTimeOffset.UtcNow;
+                        foreach (var read in reads)
+                        {
+                            if (read.SourceId is { } sourceId)
+                            {
+                                health.Record(sourceId, read.StartedAt, clock, read.Result, persisted);
+                            }
+                        }
+                    }
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -56,7 +73,7 @@ public sealed class MeasurementIngestionService(
             }
             catch (Exception exception)
             {
-                logger.LogError(exception, "Measurement acquisition failed; the next attempt will run after the configured interval");
+                logger.LogError(exception, "Measurement acquisition failed. The next attempt will run after the configured interval");
             }
 
             var completedAt = DateTimeOffset.UtcNow;
@@ -72,20 +89,27 @@ public sealed class MeasurementIngestionService(
         IEnumerable<IMeasurementSource> sources,
         ILogger logger,
         CancellationToken cancellationToken,
-        int maxConcurrency = 4)
-    {
-        maxConcurrency = Math.Clamp(maxConcurrency, 1, 16);
-        using var concurrency = new SemaphoreSlim(maxConcurrency, maxConcurrency);
-        var sourceReads = sources.Select(ReadSourceAsync).ToArray();
-        var samples = await Task.WhenAll(sourceReads);
-        return samples.SelectMany(x => x).ToArray();
+        int maxConcurrency = 4) =>
+        (await ReadResultsAsync(sources, logger, cancellationToken, maxConcurrency))
+            .SelectMany(read => read.Result.Samples).ToArray();
 
-        async Task<IReadOnlyCollection<MeasurementSample>> ReadSourceAsync(IMeasurementSource source)
+    private static async Task<SourceRead[]> ReadResultsAsync(
+        IEnumerable<IMeasurementSource> sources, ILogger logger, CancellationToken cancellationToken, int maxConcurrency)
+    {
+        using var concurrency = new SemaphoreSlim(Math.Clamp(maxConcurrency, 1, 16));
+        return await Task.WhenAll(sources.Select(ReadSourceAsync));
+
+        async Task<SourceRead> ReadSourceAsync(IMeasurementSource source)
         {
             await concurrency.WaitAsync(cancellationToken);
+            var startedAt = DateTimeOffset.UtcNow;
+            var tracked = source as ITrackedMeasurementSource;
             try
             {
-                return await source.ReadAsync(cancellationToken);
+                var result = tracked is null
+                    ? new AcquisitionReadResult(await source.ReadAsync(cancellationToken))
+                    : await tracked.ReadTrackedAsync(cancellationToken);
+                return new SourceRead(tracked?.SourceId, startedAt, result);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -97,7 +121,8 @@ public sealed class MeasurementIngestionService(
                     exception,
                     "Measurement acquisition from {MeasurementSource} failed",
                     source.GetType().Name);
-                return [];
+                return new SourceRead(tracked?.SourceId, startedAt,
+                    new AcquisitionReadResult([], FailedCount: 1, Fault: AcquisitionReadResult.Failure(exception)));
             }
             finally
             {
@@ -106,4 +131,5 @@ public sealed class MeasurementIngestionService(
         }
     }
 
+    private sealed record SourceRead(string? SourceId, DateTimeOffset StartedAt, AcquisitionReadResult Result);
 }

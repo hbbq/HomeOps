@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Operations Center · BQ</title>
+  <link rel="stylesheet" href="/operations/styles.css">
+  <script src="/operations/telemetry.js" defer></script>
+  <script src="/operations/infrastructure.js" defer></script>
+  <script src="/operations/development.js" defer></script>
+  <script src="/operations/app.js" defer></script>
+</head>
+<body>
+  <div class="wallboard">
+    <header class="masthead">
+      <div class="heading">
+        <div class="workspace-mark" aria-label="BQ">BQ</div>
+        <h1>Operations Center</h1>
+      </div>
+      <div class="clock">
+        <time class="clock-time number" id="clock-time">--:--:--</time>
+        <time class="clock-date" id="clock-date"></time>
+      </div>
+    </header>
+
+    <main class="widgets">
+      <section class="widget home" aria-labelledby="home-title" data-source="home">
+        <header class="widget-header">
+          <h2 id="home-title">Inomhus</h2>
+          <span class="badge">Okänd</span>
+        </header>
+        <div class="widget-body home-body">
+          <div class="temperatures" id="temperatures"></div>
+          <p class="empty" id="home-empty">Väntar på mätvärden</p>
+          <div class="home-details" id="home-details"></div>
+          <div class="acquisition" aria-labelledby="acquisition-title" data-source="acquisition">
+            <h3 id="acquisition-title">Insamling</h3>
+            <ul class="acquisition-list" id="acquisition-list"></ul>
+          </div>
+        </div>
+        <footer class="widget-meta"></footer>
+      </section>
+
+      <section class="widget agent" aria-labelledby="agent-title" data-source="agentController">
+        <header class="widget-header">
+          <h2 id="agent-title">AgentController</h2>
+          <span class="badge">Okänd</span>
+        </header>
+        <div class="widget-body agent-body">
+          <div class="agent-current">
+            <div class="agent-summary">
+              <strong class="number" id="agent-total">—</strong>
+              <span>Öppna arbetsobjekt</span>
+              <span class="agent-ideas" id="agent-ideas"></span>
+            </div>
+            <div class="agent-meter" id="agent-meter" role="img" aria-label="Fördelning av arbetsobjekt"></div>
+            <dl class="agent-details">
+              <div data-kind="active"><dt>I aktivt flöde</dt><dd class="number" id="agent-active">—</dd></div>
+              <div data-kind="queued"><dt>Köade</dt><dd class="number" id="agent-queued">—</dd></div>
+              <div data-kind="awaiting"><dt>Beslut/översyn</dt><dd class="number" id="agent-awaiting">—</dd></div>
+              <div data-kind="blocked"><dt>Blockerade</dt><dd class="number" id="agent-blocked">—</dd></div>
+            </dl>
+            <p class="stage-detail" id="agent-stages"></p>
+            <ul class="project-list" id="agent-projects"></ul>
+          </div>
+          <section class="agent-history" aria-labelledby="agent-history-title" data-source="agentHistory">
+            <header class="compact-header">
+              <h3 id="agent-history-title">Körningar</h3>
+              <span class="badge">Okänd</span>
+            </header>
+            <div class="history-active" id="history-active">Väntar på körhistorik</div>
+            <table class="history-table">
+              <thead><tr><th>Period</th><th>Körningar</th><th>Steg</th><th>Impl.</th><th>Fel</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">I dag</th><td id="history-today-runs">—</td><td id="history-today-steps">—</td><td id="history-today-implementations">—</td><td id="history-today-failures">—</td></tr>
+                <tr><th scope="row">7 dagar</th><td id="history-week-runs">—</td><td id="history-week-steps">—</td><td id="history-week-implementations">—</td><td id="history-week-failures">—</td></tr>
+              </tbody>
+            </table>
+            <ul class="history-recent" id="history-recent"></ul>
+            <p class="history-projects" id="history-projects"></p>
+            <p class="history-coverage" id="history-coverage"></p>
+            <footer class="widget-meta"></footer>
+          </section>
+        </div>
+        <footer class="widget-meta"></footer>
+      </section>
+
+      <div class="widget weather-stack">
+        <section class="weather" aria-labelledby="weather-title" data-source="weather">
+          <header class="widget-header">
+            <h2 id="weather-title">Väder nu</h2>
+            <span class="badge">Okänd</span>
+          </header>
+          <div class="widget-body weather-body">
+            <div class="weather-hero">
+              <div class="weather-temperature"><span class="number" id="weather-temperature">—</span><span class="weather-degree">°</span></div>
+              <div class="weather-station">
+                <strong id="weather-station">SMHI</strong>
+                <span id="weather-time">Väntar på observation</span>
+              </div>
+            </div>
+            <dl class="weather-details" id="weather-details">
+              <div><dt>Luftfuktighet</dt><dd class="number" id="weather-humidity">—</dd></div>
+              <div><dt>Vind</dt><dd class="number" id="weather-wind">—</dd></div>
+              <div><dt>Lufttryck</dt><dd class="number" id="weather-pressure">—</dd></div>
+            </dl>
+          </div>
+          <footer class="widget-meta"></footer>
+        </section>
+        <section class="forecast" aria-labelledby="forecast-title" data-source="forecast">
+          <header class="widget-header">
+            <h2 id="forecast-title">Prognos <span class="subheading">SMHI</span></h2>
+            <span class="badge">Okänd</span>
+          </header>
+          <div class="widget-body forecast-body">
+            <p class="empty" id="forecast-empty">Väntar på prognos</p>
+            <div class="forecast-content" id="forecast-content" hidden>
+              <canvas id="forecast-chart" class="timeline-chart" role="img" aria-label="Prognos för temperatur"></canvas>
+              <div class="forecast-slots" id="forecast-slots"></div>
+              <p class="forecast-key">Nederbörd i mm per intervall · vind i m/s</p>
+            </div>
+          </div>
+          <footer class="widget-meta"></footer>
+        </section>
+      </div>
+
+      <section class="widget telemetry capacity" aria-labelledby="capacity-title" data-source="codexCapacity">
+        <header class="widget-header">
+          <h2 id="capacity-title">Codexkapacitet</h2>
+          <span class="badge">Okänd</span>
+        </header>
+        <div class="widget-body telemetry-body">
+          <p class="telemetry-note" id="capacity-origin"></p>
+          <ul class="capacity-windows" id="capacity-windows"></ul>
+          <canvas id="capacity-trend" class="telemetry-chart" role="img" aria-label="Historik för valt Codex-fönster" hidden></canvas>
+          <p class="telemetry-note" id="capacity-extra"></p>
+        </div>
+        <footer class="widget-meta"></footer>
+      </section>
+
+      <section class="widget telemetry codex-activity" aria-labelledby="codex-activity-title" data-source="codexActivity">
+        <header class="widget-header">
+          <h2 id="codex-activity-title">Codexaktivitet</h2>
+          <span class="badge">Okänd</span>
+        </header>
+        <div class="widget-body telemetry-body">
+          <div class="telemetry-totals">
+            <div><span>Sessioner i dag / 7 d</span><strong class="number" id="codex-sessions">—</strong></div>
+            <div><span>Tokens i dag / 7 d</span><strong class="number" id="codex-tokens">—</strong></div>
+          </div>
+          <canvas id="codex-trend" class="telemetry-chart" role="img" aria-label="Lokala Codex-tokens per dag" hidden></canvas>
+          <p class="telemetry-note" id="codex-projects"></p>
+          <p class="telemetry-note" id="codex-scope">Lokal sessionstelemetri</p>
+        </div>
+        <footer class="widget-meta"></footer>
+      </section>
+
+      <section class="widget telemetry openai-api" aria-labelledby="openai-api-title" data-source="openAiUsage">
+        <header class="widget-header">
+          <h2 id="openai-api-title">OpenAI API</h2>
+          <span class="badge">Okänd</span>
+        </header>
+        <div class="widget-body telemetry-body">
+          <div class="telemetry-totals">
+            <div><span>Rapporterat i dag</span><strong class="number" id="api-spend-day">—</strong></div>
+            <div><span>Kalendermånad</span><strong class="number" id="api-spend-month">—</strong></div>
+          </div>
+          <p class="telemetry-note" id="api-spend-extra"></p>
+          <canvas id="api-spend-trend" class="telemetry-chart" role="img" aria-label="Rapporterad API-kostnad per UTC-dygn" hidden></canvas>
+          <p class="telemetry-note" id="api-usage-top"></p>
+          <p class="telemetry-note" id="api-spend-scope">API-creditsaldo saknar läsgränssnitt</p>
+        </div>
+        <footer class="widget-meta"></footer>
+      </section>
+
+      <section class="widget telemetry wakatime" aria-labelledby="wakatime-title" data-source="wakaTime">
+        <header class="widget-header">
+          <h2 id="wakatime-title">WakaTime</h2>
+          <span class="badge">Okänd</span>
+        </header>
+        <div class="widget-body telemetry-body">
+          <div class="telemetry-totals">
+            <div><span>Observerat i dag</span><strong class="number" id="waka-duration-day">—</strong></div>
+            <div><span>7 dagar</span><strong class="number" id="waka-duration-week">—</strong></div>
+          </div>
+          <canvas id="waka-duration-trend" class="telemetry-chart" role="img" aria-label="Observerad utvecklingsaktivitet per dag" hidden></canvas>
+          <p class="telemetry-note" id="waka-projects"></p>
+          <p class="telemetry-note" id="waka-scope">Observerad utvecklingsaktivitet</p>
+        </div>
+        <footer class="widget-meta"></footer>
+      </section>
+
+      <section class="widget windows" aria-labelledby="windows-title" data-source="windows">
+        <header class="widget-header">
+          <h2 id="windows-title">Systemresurser</h2>
+          <span class="badge">Okänd</span>
+        </header>
+        <div class="widget-body windows-body">
+          <div class="resource-row">
+            <div>
+              <span class="detail-label">CPU</span>
+              <strong class="number resource-value" id="cpu">—</strong>
+            </div>
+            <canvas id="cpu-chart" class="cpu-chart" role="img" aria-label="Tillgänglig CPU-historik" hidden></canvas>
+          </div>
+          <div class="resource-row memory-row">
+            <div>
+              <span class="detail-label">RAM</span>
+              <strong class="number resource-value" id="ram">—</strong>
+            </div>
+            <div class="memory-detail">
+              <span class="number" id="ram-absolute">—</span>
+              <canvas id="ram-chart" class="infra-chart" role="img" aria-label="RAM-användning över tid" hidden></canvas>
+              <div class="usage-meter" id="ram-meter"></div>
+            </div>
+          </div>
+          <ul class="disk-list" id="disks"></ul>
+          <div class="network-overview">
+            <div>
+              <span class="detail-label">Nätverk</span>
+              <strong class="number" id="network-rates">—</strong>
+            </div>
+            <canvas id="network-chart" class="infra-chart" role="img" aria-label="Samlad nätaktivitet över tid" hidden></canvas>
+          </div>
+          <div class="uptime"><span>Drifttid</span><strong class="number" id="uptime">—</strong></div>
+        </div>
+        <footer class="widget-meta"></footer>
+      </section>
+      <section class="widget oddmint" aria-labelledby="oddmint-title" data-source="oddmint">
+        <header class="widget-header">
+          <h2 id="oddmint-title">Oddmint</h2>
+          <span class="badge">Okänd</span>
+        </header>
+        <div class="widget-body oddmint-body">
+          <div class="odd-overview">
+            <div class="odd-clock">
+              <span class="detail-label">Oddtime</span>
+              <time class="number" id="oddtime">—</time>
+            </div>
+            <div class="odd-mode">
+              <strong id="odd-mode">—</strong>
+              <span id="odd-schedule"></span>
+            </div>
+          </div>
+          <p class="odd-totals" id="odd-totals"></p>
+          <ul class="staff-list" id="odd-staff"></ul>
+          <p class="empty" id="odd-empty">Väntar på medarbetarstatus</p>
+          <section class="odd-business" aria-labelledby="odd-business-title" data-source="oddmintBusiness">
+            <header class="odd-business-header">
+              <h3 id="odd-business-title">Verksamhet</h3>
+              <span class="badge">Okänd</span>
+            </header>
+            <div class="odd-business-metrics">
+              <div><span>Redo</span><strong class="number" id="odd-ready">—</strong></div>
+              <div><span>Blockerade</span><strong class="number" id="odd-blocked">—</strong></div>
+              <div><span>Ägarbeslut</span><strong class="number" id="odd-decisions">—</strong></div>
+            </div>
+            <p id="odd-business-summary"></p>
+          </section>
+        </div>
+        <footer class="widget-meta"></footer>
+      </section>
+      <section class="widget services" aria-labelledby="service-title" data-source="services">
+        <header class="widget-header">
+          <h2 id="service-title">BQ-tjänster</h2>
+          <span class="badge">Okänd</span>
+        </header>
+        <div class="widget-body services-body">
+          <div class="infra-overview">
+            <p id="service-summary">Väntar på tjänstestatus</p>
+            <p class="infra-caption" id="service-more"></p>
+          </div>
+          <ul class="service-list" id="service-list"></ul>
+          <p class="service-external-wrap" id="service-external-wrap" hidden>
+            <span>Utanför registret</span>
+            <span id="service-external"></span>
+          </p>
+        </div>
+        <footer class="widget-meta"></footer>
+      </section>
+
+      <section class="widget resident" aria-labelledby="resident-title" data-source="resident">
+        <header class="widget-header">
+          <h2 id="resident-title">Resident</h2>
+          <span class="badge">Okänd</span>
+        </header>
+        <div class="widget-body resident-body">
+          <div class="infra-overview">
+            <p id="resident-runtime"></p>
+            <p class="infra-caption" id="resident-counts">Väntar på instansstatus</p>
+          </div>
+          <ul class="resident-list" id="resident-list"></ul>
+          <p class="infra-caption" id="resident-more"></p>
+        </div>
+        <footer class="widget-meta"></footer>
+      </section>
+
+
+      <section class="widget development" aria-labelledby="development-title">
+        <header class="widget-header">
+          <h2 id="development-title">Git &amp; GitHub</h2>
+        </header>
+        <div class="widget-body development-body">
+          <section class="git-section" aria-labelledby="git-local-title" data-source="gitLocal">
+            <header class="git-section-header">
+              <h3 id="git-local-title">Arbetsyta</h3>
+              <span class="badge">Okänd</span>
+            </header>
+            <div class="git-metrics">
+              <div><span>Ändrade repon</span><strong class="number" id="git-dirty">—</strong></div>
+              <div><span>Ändrade filer</span><strong class="number" id="git-changed">—</strong></div>
+              <div><span>Ospårade filer</span><strong class="number" id="git-untracked">—</strong></div>
+            </div>
+            <p class="git-detail" id="git-workspace-detail"></p>
+            <p class="git-detail" id="git-dirty-projects"></p>
+            <div class="git-local-history">
+              <div class="git-line">
+                <span>Commits i dag / 7 d</span><strong class="number" id="git-commits">— / —</strong>
+              </div>
+              <canvas id="git-trend" class="git-trend" role="img" aria-label="Lokal Git-aktivitet de senaste sju dagarna" hidden></canvas>
+            </div>
+          </section>
+          <section class="git-section" aria-labelledby="github-title" data-source="gitHub">
+            <header class="git-section-header">
+              <h3 id="github-title">GitHub</h3>
+              <span class="badge">Okänd</span>
+            </header>
+            <div class="git-metrics" id="github-values" hidden>
+              <div><span>Commits i dag</span><strong class="number" id="github-commits-day">—</strong></div>
+              <div><span>Commits 7 d</span><strong class="number" id="github-commits-week">—</strong></div>
+              <div><span>Mergade PR 7 d</span><strong class="number" id="github-merges">—</strong></div>
+            </div>
+            <p class="git-detail" id="github-detail"></p>
+          </section>
+        </div>
+      </section>
+
+      <section class="widget activity" aria-labelledby="activity-title">
+        <header class="widget-header">
+          <h2 id="activity-title">Senaste aktivitet</h2>
+          <span class="badge" id="activity-status" hidden></span>
+        </header>
+        <div class="widget-body activity-body">
+          <ol class="activity-list" id="activity-list"></ol>
+          <p class="empty" id="activity-empty">Inga registrerade händelser ännu</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="statusbar">
+      <div class="view-status" id="view-status" data-status="unknown">Ansluter</div>
+      <time id="board-updated"></time>
+    </footer>
+  </div>
+</body>
+</html>

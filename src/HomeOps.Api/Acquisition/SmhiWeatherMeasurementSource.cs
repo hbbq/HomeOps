@@ -8,7 +8,7 @@ namespace HomeOps.Api.Acquisition;
 public sealed class SmhiWeatherMeasurementSource(
     IHttpClientFactory httpClientFactory,
     IOptions<SmhiWeatherOptions> options,
-    ILogger<SmhiWeatherMeasurementSource> logger) : IMeasurementSource
+    ILogger<SmhiWeatherMeasurementSource> logger) : ITrackedMeasurementSource
 {
     private const string SourceName = "smhi";
 
@@ -24,19 +24,34 @@ public sealed class SmhiWeatherMeasurementSource(
 
     public TimeSpan? PollingInterval => TimeSpan.FromMinutes(_options.PollingIntervalMinutes);
 
-    public async Task<IReadOnlyCollection<MeasurementSample>> ReadAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyCollection<MeasurementSample>> ReadAsync(CancellationToken cancellationToken) =>
+        (await ReadCycleAsync(cancellationToken)).Samples;
+
+    string ITrackedMeasurementSource.SourceId => SourceName;
+
+    Task<AcquisitionReadResult> ITrackedMeasurementSource.ReadTrackedAsync(CancellationToken cancellationToken) =>
+        ReadCycleAsync(cancellationToken);
+
+    private async Task<AcquisitionReadResult> ReadCycleAsync(CancellationToken cancellationToken)
     {
         var httpClient = httpClientFactory.CreateClient("SmhiWeather");
-        var reads = Measurements.Select(definition => ReadMeasurementAsync(httpClient, definition, cancellationToken));
-        var samples = await Task.WhenAll(reads);
-        return samples.OfType<MeasurementSample>().ToArray();
+        var reads = await Task.WhenAll(Measurements.Select(definition =>
+            ReadMeasurementAsync(httpClient, definition, cancellationToken)));
+        var samples = reads.Select(read => read.Sample).OfType<MeasurementSample>().ToArray();
+        var readPoints = reads.Where(read => read.Fault is null).Select(read => read.PointKey).ToHashSet(StringComparer.Ordinal);
+        var failed = reads.Length - readPoints.Count;
+        var missing = readPoints.Count - samples.Length;
+        return new AcquisitionReadResult(samples, reads.Max(read => read.ContactAt),
+            ReadPoints: readPoints, MissingCount: missing, FailedCount: failed,
+            Fault: AcquisitionReadResult.CombineFaults(reads.Select(read => read.Fault), missing));
     }
 
-    private async Task<MeasurementSample?> ReadMeasurementAsync(
+    private async Task<ParameterRead> ReadMeasurementAsync(
         HttpClient httpClient,
         MeasurementDefinition definition,
         CancellationToken cancellationToken)
     {
+        DateTimeOffset? contactedAt = null;
         try
         {
             var stationId = Uri.EscapeDataString(_options.StationId.Trim());
@@ -44,13 +59,22 @@ public sealed class SmhiWeatherMeasurementSource(
             using var response = await httpClient.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                return null;
+                return new ParameterRead(definition.PointKey, null, DateTimeOffset.UtcNow);
             }
 
             response.EnsureSuccessStatusCode();
+            contactedAt = DateTimeOffset.UtcNow;
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            return MapLatestObservation(definition, document.RootElement);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("value", out var values) || values.ValueKind != JsonValueKind.Array)
+            {
+                throw new InvalidDataException("SMHI response has no observations array.");
+            }
+
+            var sample = MapLatestObservation(definition, document.RootElement);
+            return new ParameterRead(definition.PointKey,
+                sample is null ? null : sample with { ConfirmedAt = contactedAt, ProviderReportedAt = sample.Timestamp }, contactedAt);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -60,10 +84,10 @@ public sealed class SmhiWeatherMeasurementSource(
         {
             logger.LogWarning(
                 exception,
-                "Could not read SMHI parameter {ParameterId} for station {StationId}; continuing with other weather measurements",
+                "Could not read SMHI parameter {ParameterId} for station {StationId}. Other weather measurements will continue.",
                 definition.ParameterId,
                 _options.StationId);
-            return null;
+            return new ParameterRead(definition.PointKey, null, contactedAt, AcquisitionReadResult.Failure(exception));
         }
     }
 
@@ -113,6 +137,9 @@ public sealed class SmhiWeatherMeasurementSource(
             latest.Value.Timestamp,
             StoreForEachTimestamp: true);
     }
+
+    private sealed record ParameterRead(string PointKey, MeasurementSample? Sample, DateTimeOffset? ContactAt,
+        string? Fault = null);
 
     private sealed record MeasurementDefinition(
         string ParameterId,

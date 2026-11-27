@@ -2,6 +2,8 @@
 
 HomeOps v1 is a small ASP.NET Core service that collects home measurements, stores their history in SQL Server, and exposes read-only HTTP endpoints. It includes a simulator plus optional SmartThings and SMHI weather polling sources, which can run at the same time.
 
+HomeOps also hosts the optional Operations Center wallboard at /operations in the BQ setup. See the [Operations Center guide](docs/OPERATIONS_CENTER.md) for the data sources, settings and extension points.
+
 ## Configuration
 
 The required SQL Server connection string uses standard .NET configuration. Set it locally with the `ConnectionStrings__HomeOps` environment variable (two underscores):

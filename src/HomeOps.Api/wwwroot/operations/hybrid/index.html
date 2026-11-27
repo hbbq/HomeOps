@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Operations Center · Hybrid</title>
+  <link rel="stylesheet" href="/operations/hybrid/styles.css">
+  <link rel="stylesheet" href="/operations/hybrid/bands.css">
+  <link rel="stylesheet" href="/operations/hybrid/overview.css">
+  <link rel="stylesheet" href="/operations/hybrid/pilots.css">
+  <script type="module" src="/operations/hybrid/main.js"></script>
+</head>
+<body>
+  <main class="hy-board" hidden>
+    <h1 class="hy-sr-only">Operations Center</h1>
+    <header class="hy-region hy-status" data-region="status" aria-label="Global status"></header>
+    <aside class="hy-region hy-overview" data-region="overview" aria-label="Permanent överblick"></aside>
+    <section class="hy-region hy-ai" data-region="ai" aria-label="AI &amp; Development"></section>
+    <section class="hy-detail" aria-label="Detaljyta">
+      <header class="hy-scene-header">
+        <div>
+          <p class="hy-scene-theme"></p>
+          <h2 class="hy-scene-title"></h2>
+        </div>
+        <ul class="hy-scene-order" aria-label="Scenordning"></ul>
+      </header>
+      <div class="hy-scene-stage"></div>
+    </section>
+    <footer class="hy-region hy-activity" data-region="activity" aria-label="Aktivitet och anslutning"></footer>
+  </main>
+  <div class="hy-boot" role="status">
+    <p>Operations Center</p>
+    <p class="hy-boot-status">Läser displayprofil…</p>
+    <a href="/operations" hidden>Öppna befintlig dashboard</a>
+  </div>
+</body>
+</html>

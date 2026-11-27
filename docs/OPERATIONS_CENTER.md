@@ -1,0 +1,316 @@
+# Operations Center
+
+Open `http://localhost:54110/operations` with the standard BQ HomeOps profile. Operations Center is a passive Swedish wall display with Stockholm time. The 1920 × 1080 layout combines current weather and forecast, gives AgentController and shared activity more space, and keeps the home, Oddmint, Windows and four development telemetry cards visible alongside BQ services and Resident. Smaller screens reflow. Oddmint owns Oddtime and the display continues the existing UTC-based Oddtime clock while HQ data is current.
+
+## Hybrid wallboard
+
+Open [Hybrid](http://localhost:54110/operations/hybrid) on the 1920 × 1080 wall display. The existing [wallboard](http://localhost:54110/operations) remains available. Hybrid continuously cycles through Development (40 s), Quant Lab (40 s) and Infrastructure (30 s). A URL such as [Hybrid with Quant Lab fixed](http://localhost:54110/operations/hybrid?scene=quant-lab) fixes one configured scene. Use the route without a query for ordinary rotation. An optional profile query selects a configured profile by ID. An unknown ID uses the configured default.
+
+### Display profile and widgets
+
+The front end uses native browser modules in [operations/hybrid](../src/HomeOps.Api/wwwroot/operations/hybrid/). [The version 1 profile](../src/HomeOps.Api/wwwroot/operations/hybrid/display-profiles.v1.json) describes the region dimensions, ordered widget lists, instances, weights, scene durations and scene grids. At the primary resolution the main columns take 33% and 67% of the grid width. The full-width status and activity bands use 82 and 104 px respectively. The AI strip is 112 px high above the detail region. Gutters are 11 px. A smaller viewport uses automatic height and can scroll.
+
+- The fixed regions contain the status band, the left overview, the AI strip and shared activity. The overview contains indoor temperatures, the primary BQ workspace, AgentController, Oddmint and enabled Resident instances.
+- Scene widgets use a bounded grid with explicit positions and spans. The profiles use the array order for rotation. v1 reserves null fields for future conditions and event priority. Rotation depends only on configured durations. The detail region uses a short crossfade and respects reduced motion.
+- To move or reuse a widget, reference its registered type, give it a unique instance ID, and choose the variant and relative weight for a fixed region or placement for a scene. Development mounts the same Workspace Status renderer with a linked scope. Each instance owns its DOM. The fixed widget roots survive scene changes and incoming data. The controller disposes only the outgoing scene.
+- Widgets render from the snapshot and current clock through the same small adapter interface. Add a type to the registry in the matching module and supply a renderer that returns its own DOM content. Use text nodes for source strings. Profiles support only known types and typed options. Invalid versions, widget references, coordinates, overlaps and dimensions produce a controlled error page with a link to the existing wallboard.
+- The browser holds one snapshot feed shared by all widgets and scenes. It reads the existing API every 10 s after the previous request completes. Outages retain the last valid snapshot with visible stale or offline states. The API serves its existing server cache and loopback policy. Profile configuration governs display composition. It carries no source addresses, credentials or additional access.
+
+### Information selection and definitions
+
+The [version 1 information manifest](operations-center/information-manifest.v1.json) gives stable IDs to the 66 approved A items and references the phase 7 data catalogue groups where applicable. The catalogue describes available information independently. An unclassified item awaits selection. The pilot content exercises visualizations and layout without assigning a B, C, D or E classification.
+
+- Workspace Status uses each repo's primary worktree projection. The table shows uncommitted files, added and deleted tracked lines compared directly to HEAD, separate untracked files, and commits ahead of known local tracking. Zero, unavailable status, no upstream, access failures and conflicts have different representations. The production set of ten primary repos fits. The linked pilot table shows a bounded selection and its overflow count.
+- AgentController presents only process-correlated work as verified active. Autonomous queue items, owner decisions, blockers and requests for more information have distinct labels. Completed flow steps and implementations delivered to PR use the separate history aggregates.
+- The weather station supplies the outdoor temperature. The nearest forecast period supplies the symbol and condition with a forecast timestamp. OpenAI cost windows are UTC and report upstream coverage instead of treating expected reporting delay as an outage. WakaTime's day is Stockholm time. Known Codex window duration and reset permit a uniform elapsed-time reference for current App Server data. The reference is a comparison baseline. Reset countdowns and event ages update in place.
+- Oddmint keeps the source's Oddtime format. Only real activity is used for employee work states. The Operations counts show decisions and all listed owner actions separately. Their intersection is absent from the API, so disjoint remaining actions cannot be derived. Completed real jobs are UTC and the Quant Lab values represent simulated portfolios and backtests.
+- The global exception count is scoped to verified BQ service issues, with partial coverage shown where applicable. An all-system issue count needs a separate exception model. Sunrise, sunset and internet status await future data sources. Current hardware statistics, disk and the full service list remain available in Infrastructure.
+
+### Verification
+
+Run node --test tests/operations-hybrid.test.mjs using Node 22 or newer from the repository. The optional Windows [browser check](../tests/operations-hybrid.browser.mjs) uses the installed Edge browser with a temporary profile. Pass synthetic for isolated failure, layout and rotation checks seeded from the local read-only snapshot. Pass live and an output directory for one 1920 × 1080 screenshot per configured pilot. Use HYBRID_EDGE_PATH if Edge is installed at a different path. Screenshot data are visible wallboard fields. Keep live artifacts in a suitable local location.
+
+## Architecture and API
+
+The module lives in `HomeOps.Api/Operations`. Each source has its own server-side polling loop, timeout and cache entry. `GET /api/operations` reads these entries without contacting any source. The response has `serverTime`, `sources` and the six newest retained `activity` events. The presentation API remains read-only and restricted to direct loopback by default. A reverse proxy can make external requests appear local. Expose this projection only through a trusted, access-controlled route if needed.
+
+Each source reports `status`, `availability`, `freshness`, `lastAttemptAt`, `lastSuccessAt`, `lastObservationAt` and `lastChangeAt` as applicable. An unavailable source may retain its previous reading with an offline mark. Retrieve time and observation time can differ. A successful file read can find old data. A missing number remains unknown. The HomeOps observation projections, upstream collection and SMHI forecast have independent health evidence. Temperature charts use existing HomeOps SQL data. Windows charts use bounded recent samples and the API also carries persistent hourly aggregates.
+
+| Source | Read boundary and default interval |
+| --- | --- |
+| Home | Enabled SmartThings measures, exposed SQL values and bounded raw temperature history, every 30 s |
+| Weather and forecast | Existing SMHI station records every 5 min and shared `SmhiForecastService` every 15 min |
+| Acquisition | HomeOps-owned SmartThings and SMHI cycle/confirmation metadata, every 15 s |
+| AgentController snapshot | Schema 1 dashboard file, every 60 s |
+| AgentController history | Increments of `controller-runs.jsonl` and read-only managed runner process evidence, every 15 s |
+| Oddmint HQ | Existing HQ State JSON, every 20 s. Demo job/activity fields are excluded. |
+| Oddmint business | Cached loopback schema 1 export, read every 90 s. Oddmint refreshes its own projection every 120 s by default. |
+| Windows | Windows host and verified managed process-tree counters, every 15 s. Rate counters need two valid samples. |
+| BQ services | Service registry, runtime records, process/listener inventory and permitted loopback readiness checks, every 60 s |
+| Resident | Resident-owned schema 1 runtime snapshot, every 20 s. The host normally publishes every 30 s. |
+
+## AgentController measures
+
+The snapshot contains open workflow issues and open PRs from the producer's bounded GitHub collection. Counts partition the published state codes. **Ideas** are open issues in `queued_triage`. **Awaiting investigation decision** and **awaiting implementation decision** are distinct. Queue, blocked and claimed statuses come from workflow labels. Verified current invocations appear separately using independent evidence.
+
+| History measure | Definition |
+| --- | --- |
+| Runs | One non-skipped terminal success or error summary per `run_id`. Successful sweeps can count here even when they contain no confirmed useful step. |
+| Completed steps | Useful, confirmed item completions recorded in successful triage, investigation, implementation and rejection summaries, confirmed single-PR review completions and positive ideation repo results. Skipped, no-idea and ambiguous multi-PR review results do not count. |
+| Implementations delivered to PR | One successful implementation per repository and issue in retained history. The producer reports this outcome after verification and PR creation. Later review, other steps and retries do not increment it. Merge and release status are outside this measure. |
+| Failures | One terminal error per run. The verification label requires explicit producer evidence. A recurring problem is a repeat within the same stage, attributable project and error category. It does not establish a common root cause. |
+| Current work | A recent unmatched start must correlate with a uniquely matching live Python process under the verified BQ runner. The timeout bounds eligibility. A project appears only when fresh claim evidence can identify one. Unmatched starts remain unresolved and ambiguity never establishes active work. |
+
+Today and the seven-day window use Stockholm calendar dates, with today included in both. Completed project rows refer to the same seven-day window. The projection includes earliest continuous coverage and flags partial windows, such as after a gap from an unavailable rotation archive. The last few confirmed outcomes include their original time.
+
+The JSONL reader commits offsets only for complete lines. It keeps the open file available to the writer, validates file identity on Windows and checks markers around the cursor. Unfinished lines are retried, malformed complete rows are skipped, and the cursor and allowlisted run projection are written atomically. After rotation the reader can drain matching uncompressed sibling archives. When an archive is missing the restarted coverage marker reflects the gap. A cold start indexes the existing log, then subsequent reads advance from the checkpoint. The checkpoint retains at most 30 days of run evidence. `run_id` and stable subjects deduplicate retries and correlate started, summary and repository records. Only projected statuses, stages, repository names and times are used on screen. [AgentController snapshot contract](../../AgentController/agent_controller/dashboard.py) · [Run log producer](../../AgentController/agent_controller/operations.py) · [Implementation workflow](../../AgentController/agent_controller/implementation.py)
+
+## Activity history
+
+Activity is a bounded local read model, implemented without an event bus. An event contains `id`, `source`, optional `project`, `type`, optional `sourceTime`, `observedAt`, `severity`, `text` and `origin`. Actual source events use `event` and preserve the original timestamp. Derived states use `transition` and display when HomeOps observed the change. Historical imported events are sorted and displayed by their actual event time rather than import time.
+
+AgentController contributes selected starts, confirmed progress, errors and delivery to PR. The two decision-gate states also supply observed changes after the first fresh snapshot establishes a silent baseline. Oddmint HQ contributes typed real job starts, completions and failures from its most recent entries. The separate business projection contributes selected durable milestones. Routine dispatch and raw messages are filtered. Transitions may be missed while a source is offline or when state changes between polls.
+
+Availability observations suppress a single failed poll and publish an outage after two consecutive failed collector observations. A known recovery clears an established incident. For acquisition this is duration across wallboard samples of provider status, so it does not assert two independent provider attempts. Initial snapshots establish silent baselines once per process. Error notifications that repeat within the same source, project and category over 15 minutes are collapsed in the feed without changing the run counts. Event IDs deduplicate source history across restarts. The atomic activity file keeps the newest 30 days and at most 4,096 entries. If persistence is unavailable, the in-memory feed continues and the service logs the storage failure.
+
+## HomeOps collection health
+
+A working HomeOps API proves the host answered. SmartThings and SMHI track upstream separately. **Last contact** is verified provider contact. **Last successful cycle** requires a complete read and successful persistence. A source can report partial when it is reachable but returned incomplete data, a device or parameter request failed, or the batch could not be saved. Provider observation time, HomeOps-confirmed API state, last published measurement time and last known value change are separate fields.
+
+`lastConfirmedAt` records when a successful upstream read confirmed a point's state. It can keep an unchanged SmartThings temperature current, including a reading inside the existing deadband. It is not a new physical sensor observation. `lastSourceReportedAt` is absent when no trustworthy provider timestamp is known. Power and energy need a recent provider timestamp before they are shown as current. The comparison also distinguishes an absent device in the current authorized inventory, an absent point on a returned device and a failed read. A device absent from the inventory may be removed, offline from discovery or no longer authorized. The system cannot infer why from absence alone. Collection health is in-memory and becomes known on the next cycle after a HomeOps restart. The underlying SQL history and existing APIs retain their change-only or provider-timestamp semantics.
+
+Before Phase 2, each of the three old SmartThings watt points had a single stored 0 W row. That history alone cannot distinguish continued unchanged readings from missing observations. The wallboard now shows per-point confirmation evidence without adding records or manufacturing sensor timestamps. The first live Phase 2 check on 2026-11-26 confirmed that SmartThings still returned all three points at 0 W. One provider timestamp was current and two were older than the configured freshness threshold. All six displayed temperature points were confirmed. This shows ongoing retrieval of those states. Actual meter use and physical measurement time depend on what the provider reports.
+
+## Configuration
+
+Use the `Operations` settings section or double-underscore environment variables. Relative paths resolve from the ASP.NET Core content root. Keep the two history files in a writable directory outside public web assets. For containers, mount durable storage and provide source paths as appropriate. The one-process BQ setup uses the defaults below.
+
+| Setting | Default or role |
+| --- | --- |
+| `Operations:Enabled` | `true`. Set false to disable module polling and API mapping. |
+| `Operations:AllowRemoteAccess` | `false` |
+| `Operations:ActivityPath` | `App_Data/operations/activity-v1.json` |
+| `Operations:AgentController:Path` | `../../../AgentController/output/dashboard.json` |
+| `Operations:AgentHistory:Path` | `../../../AgentController/logs/controller-runs.jsonl` |
+| `Operations:AgentHistory:CheckpointPath` | `App_Data/operations/agent-controller-v1.json` |
+| `Operations:AgentHistory:RunnerStatePath` | `../../../.bq/runner.json`. Read-only evidence for matching a live runner. |
+| `Operations:Oddmint:Url` | `http://127.0.0.1:5188/?handler=State`. Redirects and cookies are disabled. |
+| `Operations:Home:PointIds` | Optional enabled SmartThings point IDs |
+| `Operations:Windows:Drives` | `C:` and `D:` |
+| `Operations:<Source>:Enabled / IntervalSeconds / TimeoutSeconds / StaleAfterSeconds` | Per-source switch, polling delay, cancellation timeout and projection age threshold |
+
+Use `bq.ps1` for local deployment. Snapshot only HomeOps before an interruption and restore it through the manager. Its local process and readiness state come from BQ. The module never consumes display queues or calls source mutation routes. Build and run tests with `dotnet build HomeOps.sln` and `dotnet test HomeOps.sln`. [HomeOps run guide](../README.md) · [BQ service rules](../../AGENTS.md)
+
+## Security dependency update
+
+The vulnerable transitive chain was `Microsoft.EntityFrameworkCore.SqlServer 10.0.12 → Microsoft.Data.SqlClient 6.1.6 → System.Security.Cryptography.Pkcs 9.0.11`. HomeOps now explicitly references the serviced .NET 10 package `10.0.15`, avoiding a broader SQL provider update. For both reported advisories, Microsoft identifies `10.0.13` as the first patched .NET 10 package. The .NET host trace selected the corrected app-local Windows DLL, and the NuGet vulnerability audit reported no vulnerable packages in either solution project. The machine-installed .NET shared framework requires separate servicing for other processes. [CVE-2026-70162](https://github.com/advisories/GHSA-2fmv-rv2c-59x7) · [CVE-2026-84008](https://github.com/advisories/GHSA-846f-f764-76mx) · [PKCS package](https://www.nuget.org/packages/System.Security.Cryptography.Pkcs/10.0.15)
+
+## AI and development telemetry
+
+The four telemetry sources are independent. The wallboard shows signed-in Codex capacity, token activity, reported OpenAI API costs, and WakaTime's observed duration as different measures. Latest successful retrieval and age are part of each source snapshot. A missing credential appears as `Ej konfigurerad` and produces no availability event. Credentials enter only server-side request headers. The OpenAI and WakaTime HTTP clients use fixed service origins, skip redirects and cookies, and have client logging removed.
+
+### Codex capacity
+
+The collector opens a short-lived local Codex App Server connection over stdio. It initializes the connection and uses the documented `account/rateLimits/read`. The same client supports `account/usage/read` for the separate activity source. These are account reads. The client sends no thread, turn, login, entitlement change or reset requests and only closes the child it created. A fresh child's loaded threads describe that child and cannot establish how many sessions are active in other processes. The installed CLI 0.171.0 and desktop 0.157.0 binaries were probed successfully with the read methods under the local user's sign-in.
+
+Capacity windows come from the returned limit buckets and duration/reset fields. The wallboard calculates percent remaining from the used percentage and displays provider reset time and countdown in Stockholm time. Credit or earned-reset fields appear only when the provider supplies them. Those fields belong to signed-in Codex. Scheduled API credit grants are separate. If the live call fails, the most recent valid AgentController quota sample can supply fallback data with its original timestamp. The fallback is labelled and ages independently. The bounded history uses sanitized window samples. Live threshold crossings and resets can produce sparse events after a silent initial sample. [Codex App Server](https://learn.chatgpt.com/docs/app-server) · [AgentController quota collector](../../AgentController/agent_controller/quota.py)
+
+### Codex activity
+
+The wallboard's local totals use Stockholm calendar dates. Today and the seven-day window include today's observations. A session count is a distinct local session created or with verified token increments in the window. The underlying API also provides aggregation by local hour/day, project, model, reasoning, and reliable source labels. Tokens are cumulative input/output differences, counted once. Cached input and reasoning output are subsets and excluded from additional summation. The collector avoids charging a parent again for inherited child/fork history. Ambiguous copied prefixes or resets can reduce the observed counts. Counts apply to supported local rollout records and exclude activity unavailable in those files.
+
+The isolated rollout reader uses bounded incremental scans with a persisted hash/offset checkpoint. It skips incompatible or incomplete records and keeps no prompt, conversation, output, raw rollout record, raw path, or credential in its projection. A cold index can take multiple polls. It reads up to 1 GiB on a cold start and up to 384 MiB per resumed poll, and keeps a bounded local index covering nine days. The API carries a completion flag for the local scan. BQ root sessions, BQ projects, AgentController's known worktree naming, multiple explicitly observed projects, external sessions and unknown paths get distinct buckets. Working directory evidence can miss projects touched from the workspace root. Machine-wide active session counts remain unknown. When App Server returns account token statistics, those provider totals and daily dates are carried as a separate account projection. Coverage can extend beyond this installation. The provider's calendar buckets are kept as returned. [Codex App Server token usage](https://learn.chatgpt.com/docs/app-server#7-token-usage-chatgpt) · [AgentController repository registry](../../AgentController/config/repos.json)
+
+### OpenAI API costs and usage
+
+The source uses organization `GET /v1/organization/costs` for reported monetary amounts, grouped per API project. It retains each reported currency independently. The usage section reads paged completions, images, audio speech, audio transcription and embeddings data, grouped by model where supplied. Model requests and input/output/cached-input tokens are accompanied by modality-specific units where available. Cached input is a subset. No token price is used to calculate the amount. Spend includes UTC today, the past seven and thirty calendar days including today, the current UTC calendar month and daily reported buckets.
+
+Costs and usage may arrive late or be revised. Missing calendar buckets and optional usage failures have explicit coverage indicators. Retry deadlines and per-source caching prevent a failing request from blocking other sources. A configured monthly threshold can add one observed crossing event, with the rule and reporting currency supplied by the owner. It has no effect on spending. Reported API cost and cash paid after credits can differ. The public reference does not document a supported API for actual credit balance, grant amounts, expiration or free-versus-purchased allocation. The linked organization owner can inspect grants in the API Platform billing UI. The wallboard leaves the actual balance unavailable. [Organization costs and usage](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage) · [API credit benefit and grants](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)
+
+### WakaTime
+
+The source reads WakaTime summaries with a bearer OAuth access token, requesting Europe/Stockholm dates. It shows today's and the latest seven calendar days of observed duration, daily series, project and editor breakdowns. Optional AI sessions and AI/human changed-line counters describe the provider's recorded activity and do not split working time. Plan history limits, delayed data and missing days can reduce coverage. Durations reflect recorded heartbeats and WakaTime aggregation rules.
+
+The local computer has the WakaTime CLI, offline queue and VS Code plugin. The local log and the AI parsing cache contain Codex references. A metadata scan found no WakaTime project overrides in BQ or under the AgentController worktree root. These files cannot demonstrate that all events arrived at the WakaTime account or that Codex automation and worktrees are mapped as intended. No plugin or global Codex configuration change was needed. Confirm Codex/project labels in returned summaries after authorizing a read token. [WakaTime authentication and summaries](https://wakatime.com/developers#authentication) · [WakaTime Codex CLI plugin](https://wakatime.com/codex-cli-plugin)
+
+### Configuration and activation
+
+| Setting | Default or purpose |
+| --- | --- |
+| `Operations:CodexCapacity:ExecutablePath` | Blank to use a known locally installed native Codex executable. Set explicitly if the BQ user has a different installation. |
+| `Operations:CodexCapacity:UseAppServer` | `true` to read locally signed-in capacity |
+| `Operations:CodexCapacity:FallbackPath` | `../../../AgentController/output/codex-quota-history.jsonl` |
+| `Operations:CodexCapacity:HistoryPath` | `App_Data/operations/codex-capacity-v1.json` |
+| `Operations:CodexActivity:SessionsPath` | Blank to use the BQ user's Codex sessions folder under `CODEX_HOME` or their user profile |
+| `Operations:CodexActivity:WorkspacePath` / `WorktreesPath` | BQ root and AgentController worktree root |
+| `Operations:CodexActivity:CheckpointPath` | `App_Data/operations/codex-activity-v1.json` |
+| `Operations:CodexActivity:IncludeAccountUsage` | `true` to request optional account-scope usage |
+| `Operations:OpenAiUsage:AdminApiKey` | Organization Admin API Key for the organization associated with the desired API usage |
+| `Operations:OpenAiUsage:MonthToDateAlertAmount` / `AlertCurrency` | Optional reporting threshold. Currency defaults to USD. |
+| `Operations:WakaTime:OAuthAccessToken` | WakaTime read OAuth token |
+| `Operations:<Source>:IntervalSeconds` | Capacity 120, activity 120, OpenAI API 1800, WakaTime 600 |
+
+To activate OpenAI API, an organization owner provides an Admin API Key for the linked API organization. To activate WakaTime, use the provider's personal OAuth token or authorize an app with the authorization-code flow and read-only `read_summaries.projects` and `read_summaries.editors` scopes. The WakaTime plugin API key is for write operations and the integration will not send it. [OpenAI Admin keys](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/admin_api_keys) · [WakaTime OAuth authorization](https://wakatime.com/developers#authentication)
+
+For the standard BQ HomeOps Development profile, run the following from the HomeOps repository as the service owner. Choose the setting name and enter the credential only at the masked prompt. User Secrets is a local development store under the service owner's profile. The production equivalent is a protected per-process secret store. Use ordinary secret management for other deployment profiles, for example the corresponding `Operations__OpenAiUsage__AdminApiKey` and `Operations__WakaTime__OAuthAccessToken` environment variables. Apply the configuration through the usual BQ HomeOps deployment routine.
+
+```powershell
+$setting = 'Operations:OpenAiUsage:AdminApiKey'
+# For WakaTime instead, set $setting to 'Operations:WakaTime:OAuthAccessToken'.
+$secure = Read-Host 'Credential' -AsSecureString
+try {
+    $secretValue = [System.Net.NetworkCredential]::new('', $secure).Password
+    @{ ($setting) = $secretValue } | ConvertTo-Json -Compress | dotnet user-secrets set --project .\src\HomeOps.Api
+} finally {
+    Remove-Variable -Name secretValue,secure -ErrorAction SilentlyContinue
+}
+```
+
+After activation, verify source status and last successful retrieval at `/api/operations`. Empty or delayed data is separate from a rejected credential. Replace a revoked or expired credential in the same configuration store. The local deployment had no configured OpenAI Admin or WakaTime OAuth credentials during the Phase 3 verification.
+
+## BQ services and Windows infrastructure
+
+The BQ adapter reads [the registry](../../bq.services.json) and the same local management records used by [the manager](../../bq.ps1). It does not invoke lifecycle commands. Process inventory is one local Windows CIM collection per poll. A managed root requires matching PID, creation time, executable and command line. Descendant and listener ownership checks use the same inventory. The API keeps registry membership, expected state and its evidence, observed process state, management, readiness, latest observed restart and process uptime separate. A living process alone leaves a missing readiness check unverified.
+
+A retained management record suggests an expected running service. BQ removes that record on a clean managed stop. With neither a record nor an explicit setting the expected state is unknown, including for a stopped service. Set `Operations:BqServices:Expected:<service-id>` to `running` or `stopped` to record an explicit expectation. Absence can be classified as unexpected when there is affirmative running expectation. The monitor never enforces the setting. Unreadable evidence remains unknown. Loopback GET checks require a verified listener. The MCP initialize POST configured for PrivateMailMCP is skipped, so this adapter reports its readiness as unknown. Oddmint is registered in BQ on standard Live deployments. Its management, readiness and uptime follow the same rules as the other registered services. The external loopback observation is a fallback for installations without that registry entry. Resident is one BQ service and Gambit is one Resident instance.
+
+The Windows source uses kernel CPU time, physical RAM, local fixed-drive capacity, IP-interface byte differences and native Performance Data Helper (PDH) counters. The physical disk rate sums local disk reads and writes in bytes per second. Network rates sum currently up, non-loopback and non-tunnel interfaces with a stable baseline. Virtual adapters may carry the same traffic as another interface and the result is adapter traffic, not distinct internet traffic. An interface change or reset yields an unknown rate for that sample. GPU utilization is the busiest observed hardware engine across adapters, formed by combining process contributions to each engine when instance names can be interpreted. Dedicated GPU bytes sum reported adapter usage. These counters depend on the installed providers and graphics drivers. A missing value remains unknown. [Windows PDH counters](https://learn.microsoft.com/en-us/windows/win32/api/pdh/nf-pdh-pdhaddenglishcounterw)
+
+Service resource groups use a fresh BQ-validated root, recheck start time and walk parent links with creation-time checks. Nested independently managed roots are assigned their own group. Private bytes measure committed process-private memory, separate from physical RAM. CPU measures the percentage of all host logical-processor capacity. It is left unknown when the tree membership or process identity changes between samples or a child cannot be read. Short-lived processes can pass between samples. AgentController dashboard and runner are separate groups. Codex subprocesses observed under a managed root belong to that root. Managed Oddmint uses its BQ process tree. An installation without the registry entry can attribute only the verified external web listener and its descendants. Standalone Codex and jobs detached from their observed tree have no reliable resource attribution. The API reports group and coverage fields; the wallboard keeps the system-level view.
+
+Recent CPU, RAM and network samples are capped at 48 each. `resourceHistory` keeps seven days of UTC hourly averages with sample counts per measure and the latest available fixed-drive spaces in each retained hour. Missing data is excluded from averages. The atomic history file is checkpointed about every five minutes, so an abrupt stop can lose the current uncommitted samples. Uptime comes from the Windows monotonic boot clock. `bootTime` is estimated from uptime and wall time. `bootHistory` covers up to 30 days of observed uptime resets. It has no pre-instrumentation history and may miss a reboot between widely spaced observations. Actual Windows Event Log boot history is outside this projection.
+
+New activity includes verified BQ restart observations, sustained service readiness losses and recoveries, and Windows boot observations. CPU at 95% for five minutes, RAM at 95% for three minutes or a drive below 3% free for three minutes can produce a resource warning after a silent baseline. Thresholds have hysteresis and require consecutive samples. Individual polls, counter changes and short peaks do not generate events. Service and resource history files follow the existing local wallboard storage model.
+
+## Resident runtime and activity
+
+Resident publishes an atomic schema 1 operational projection under its configured data directory. The standard BQ instance publishes `.resident/runtime/status-v1.json`. HomeOps reads the file and validates schema, observation time and bounded fields. It never opens Resident's databases. A stale heartbeat retains the previous data with a stale/offline indication. The separate BQ process/readiness fields still report their own evidence. See [Resident operational status](../../Resident/README.md#operational-status-snapshot).
+
+The display shows runtime health and instance health separately from activity. Enabled and running count host-managed instance tasks. An idle instance is healthy when its runtime components are healthy. The API includes latest wake, latest successful wake, next known scheduled wake, queued wake count, pending scheduled wakes, outstanding output deliveries and local-calendar daily wake totals. Wake windows count starts in those days and distinguish successes, failures and unfinished rows. Duration, model calls and reported input, output and cached-input counters are carried in the daily projection where present. Cached input is a subset of input. These totals describe recorded local model responses, with missing usage when the provider did not supply it. Connector status records evidence and age, including startup-only checks and available continuous poll evidence. A configured connector without current evidence stays unknown.
+
+The activity stream selects meaningful wake outcomes and delivery failures with their source timestamps, and observed instance status changes after a quiet baseline. Routine wakes remain available through aggregates. The compact widget shows current health and activity, timing and recent wake totals. The API retains daily aggregates, connector evidence and additional execution/delivery counts for future detail views. The projection excludes private task contents, prompts, journal messages, connector payloads and credentials.
+
+| Setting | Default or purpose |
+| --- | --- |
+| `Operations:BqServices:RegistryPath` | `../../../bq.services.json` relative to the HomeOps content root |
+| `Operations:BqServices:StateDirectory` | `../../../.bq` |
+| `Operations:BqServices:Expected:<service-id>` | Optional explicit `running` or `stopped` intent |
+| `Operations:BqServices:ObserveOddmint` | `true` for an external probe using the configured local Oddmint URL |
+| `Operations:BqServices:OddmintProcessDirectory` | `../../../Oddmint`, optional known binary directory for external process attribution |
+| `Operations:BqServices:HistoryPath` | `App_Data/operations/bq-services-v1.json` |
+| `Operations:Resident:Path` | `../../../Resident/.resident/runtime/status-v1.json` |
+| `Operations:Windows:HistoryPath` | `App_Data/operations/windows-v1.json` |
+| `Operations:Windows:Drives` | `C:` and `D:` |
+| `Operations:<Source>:IntervalSeconds` | BQ services 60, Resident 20, Windows 15 |
+
+### Display and API detail
+
+The 1920 × 1080 screen shows up to nine BQ registrations, two external service entries, four Resident instances and five recent events. The API retains all observed service and instance rows, six recent events, service restart and expectation evidence, external process uptime, disk I/O, GPU counters, per-process-tree utilization, hourly resource aggregates, observed boot history, and the deeper Resident wake, queue and connector fields. The static widgets consume cached projections independently so these fields can be reused in later display profiles.
+
+## Oddmint business telemetry
+
+The wallboard keeps the existing `sources.oddmint` HQ read for the live clock, drift mode, schedule and actual staff activity. Oddmint owns the fictional clock. Client continuation uses the existing Oddtime format and UTC anchor. The business polling loop reads `GET /api/telemetry/v1/business` independently. Oddmint computes this cached read model from its own HQ, case-merging rules and read-only SQLite observations. The HomeOps consumer validates schema/version and observation time and projects allowlisted fields into `sources.oddmintBusiness`. The adapters and activity cache have no dependency on Oddmint's database schema. [Oddmint wire contract](../../Oddmint/docs/business-telemetry.md)
+
+| Section in `sources.oddmintBusiness.data` | Evidence and interpretation |
+| --- | --- |
+| `hq` | Oddtime, work period, mode, virtual office state and separately recorded working/idle/queued states, real run starts and terminal outcomes, the last observed activity and meeting presence. Mona's owner work has its own busy evidence. The daily series describes the latest 30 UTC calendar dates and held run records. |
+| `operations` | Canonical cases from Operations Board, grouped by area and column. Ready is eligible work. In progress is the board's working stage. Blocked is the subset of waiting with operational blockers. Pending actions and board matters describe owner decisions and are separate measures from case counts. Waiting age is derived from the oldest available case update. Counts across HQ, board and product stages overlap. |
+| `commercial` | Discovery, evaluation and dispositions, separate analysis and product stages and distinct product transitions in the 30-calendar-day window. Lead times use recorded linked discovery-to-decision and Go-to-delivery pairs, with sample counts. |
+| `sources` | Registry counts and statuses, approved verified role-eligible sources, measured source observations with last collection time, source-related board waits and configured discovery cadence in Odd days. |
+| `content` | Ideas, production stage, prepared packages, deliveries, owner acceptance and recorded publication. Latest manual statistics retain observation date and provenance per opaque publication. The integration makes no YouTube or VideoStudio calls. |
+| `finance` | Latest owner-reported real revenue and operating cost observations per currency. Provider-reported AI costs, observed AI run/token totals and internal automation budget are separate. Monetary values are unknown when absent. The projection is scoped to Oddmint and overlaps other telemetry for some underlying model usage. |
+| `quant` | Paper trading and historical backtests use separate records. Equity and capital are virtual, and fees, fills, P&L and returns are simulated per experiment or test period. Market observations distinguish stored observed, synthetic, mixed and unknown provenance. Review state, valuation, exposure, drawdown and saved equity series use existing persisted evidence. Currency and market context stay with each record. No external market fetch is triggered. [Quant Lab definitions](../../Oddmint/docs/quant-telemetry.md) |
+
+The compact Oddmint panel shows ready and blocked cases, pending owner decisions, today's completed runs in UTC and the number of active paper experiments. It retains the HQ clock and staff display. Further details stay in the API, including category counts, ages, coverage, economics, experiment valuation and per-source history. No rotating views are needed to consume these projections.
+
+Hourly queue snapshots are the latest successful observation within each UTC hour and are retained for 14 days. They describe stock, while run totals count timestamped outcomes. They are stored atomically at the configured history path and checkpointed about every five minutes. A cold or interrupted collector has gaps. Backtest and experiment time series come from the producer's bounded history. The business activity list uses stable producer identities and true UTC source time for initiatives, board and product decisions, content delivery/acceptance/publication and selected Quant milestones. Chronology and deduplication use the existing 30-day persistent activity mechanism. Business availability changes are debounced. A reachable old cache remains stale, with its original observation time. An unavailable endpoint retains the last good view with an offline mark. Stale and Demo snapshots do not contribute live history or events.
+
+| Setting | Default |
+| --- | --- |
+| `Operations:OddmintBusiness:Url` | `http://127.0.0.1:5188/api/telemetry/v1/business` |
+| `Operations:OddmintBusiness:IntervalSeconds` | 90 seconds |
+| `Operations:OddmintBusiness:StaleAfterSeconds` | 360 seconds |
+| `Operations:OddmintBusiness:HistoryPath` | `App_Data/operations/oddmint-business-v1.json` |
+| `Oddmint:Telemetry:IntervalSeconds` | Producer refresh every 120 seconds |
+
+The export accepts loopback reads. HomeOps additionally restricts its source address to loopback and bounds the response. No raw conversations, private work or report content, credentials or source URLs are included. Producer and consumer are separately versioned, and consumer field masks must explicitly adopt additions. [Oddmint service and development instructions](../../Oddmint/README.md#starta-live-på-windows)
+
+## Local Git, workspace status and GitHub
+
+Operations Center discovers first-level Git repositories from the BQ workspace. Repositories share one identity across their registered worktrees. Git worktree inventory includes the primary checkout, registrations inside the configured AgentController worktree root, and other linked worktrees. Registration describes where a checkout belongs for inventory. It does not attribute the commits or work to an agent. The local remote identifies GitHub only when it is a canonical github.com remote or a trusted association from the AgentController registry. Non-Git directories such as McpProbe are skipped. Repo and worktree identities are kept separate, and raw remote URLs stay inside the collector.
+
+### Workspace status
+
+The Development card prioritizes current uncommitted work. `sources.gitLocal` carries the per-repository and per-worktree details. A path with both staged and unstaged changes counts once in the changed-file total for that checkout. Per-repository unique paths are deduplicated across its observed worktrees. A file in different repositories represents separate work. Staged compares index to HEAD. Unstaged compares checkout to index. Net tracked compares checkout to HEAD. These figures answer different questions, so staged and unstaged line counts should not be added as the net value. Untracked files have a separate count, with no file content or line count read. Binary changes have a file count and no line delta. Tracked change counts and line deltas reflect each worktree independently. Repository-wide line totals represent the sampled worktrees, with separate coverage evidence.
+
+The collector uses Git porcelain status and bounded numstat commands. Optional index refresh writes, fsmonitor, external diff, text conversion and lazy object fetch are disabled for these reads. Git's repository ownership checks remain in effect. Configured clean and process filter commands are disabled for worktree reads. Delta coverage for affected paths can differ from a user-configured Git client. Ref names and worktree identifiers in the API are safe summaries. AgentController branch title slugs are removed from the public projection. Raw paths, commit messages, diff text, file names, contributors and credentials stay outside the projection. A partial, raced or inaccessible checkout can leave some totals unknown. The first observed dirty time belongs to a sequence of successful observations and is a lower bound on the known duration. A clean or ambiguous observation breaks the sequence. Changes that start and end between polls can be missed. Conflict events require repeated evidence. [Git status porcelain and optional locking](https://git-scm.com/docs/git-status) · [Git diff and numstat](https://git-scm.com/docs/git-diff)
+
+Ahead/behind uses the branch's configured local upstream ref. A missing upstream, detached HEAD or missing tracking data leaves synchronization unknown. Ahead means absent from that one locally stored upstream history. The collector does no fetch. Uncommitted changes and committed changes ahead of upstream are independent.
+
+Uncommitted history stores the latest successful workspace aggregate per UTC hour for 14 days and the continuity state for dirty checkouts and repositories. A gap larger than three polling intervals breaks continuity. The workspace grouped file total uses repository path unions. Rename detection is disabled, so the old and new path can count separately. Submodule checkout changes are outside worktree status. Numeric line totals add independent observations of separate worktrees, even if they change the same relative path. The workspace net subtotal marks partial coverage and reports how many worktrees contributed. Changes that exceed the per-tree bound, unresolved conflicts, racing indexes or failed diffs leave line figures unknown for that tree. A relocated common Git directory gets a new local identifier and starts a new dirty observation sequence.
+
+| Setting | Default or purpose |
+| --- | --- |
+| `Operations:GitLocal:WorkspacePath` | BQ root, relative to the HomeOps content root |
+| `Operations:GitLocal:AgentWorkPath` | `D:/SC/AgentWork`. Registry worktree roots are also considered. |
+| `Operations:GitLocal:AgentRegistryPath` | `AgentController/config/repos.json`, relative to the workspace |
+| `Operations:GitLocal:GitExecutable` | `git` from the service process environment |
+| `Operations:GitLocal:CheckpointPath` | `App_Data/operations/git-local-v1.json` |
+| `Operations:GitLocal:ExcludeCommitPaths` | Simple glob exclusions for committed line and file statistics |
+| `Operations:GitLocal:IntervalSeconds` | 90 seconds. Unchanged commit refs reuse cached history. |
+| `Operations:GitHub:Repositories` | Optional canonical owner/repo entries to add to local and registry discovery |
+| `Operations:GitHub:IntervalSeconds` | 600 seconds |
+| `Operations:GitHub:HistoryPath` | `App_Data/operations/github-v1.json` |
+| `Operations:GitHub:MaximumPagesPerCollection` / `MaximumRequestsPerPoll` | Default 6 pages per collection and 160 requests per poll |
+| `Operations:GitComparison:IntervalSeconds` | 90 seconds. Comparison uses the cached observations only. |
+
+### Commit activity and exact comparison
+
+Today, seven days and thirty days refer to Stockholm calendar dates including today. Local activity uses committer timestamps. Exact object IDs count once within a repository across observed local refs. The local default branch is projected separately, with its evidence. Branch comparisons distinguish a history reachable from the branch from a commit found only on a non-default ref. Local and remote-tracking refs are separate. Shallow history or a collection bound may make a window partial.
+
+An ordinary merge adds a merge commit and can make previously unseen branch commits reachable on the default branch. Squash and rebase create different IDs, as can cherry-pick. Identical patches with different IDs remain distinct. A history rewrite changes the current reachable set. Merge commits contribute to counts but have no ordinary single-parent line change in the history projection. Text line deltas come from bounded numstat. Binary files have no line counts. Generated assets or vendored code can dominate these totals. The optional exclusion paths apply to file and line measures only. Git measures change volume and history, with no inferred measure of productivity.
+
+`sources.gitComparison` pairs fresh observations for the same GitHub repository and default branch. Equal tips confirm equality at the observed instant. GitHub's default tip can match or differ from the local remote-tracking ref. An observed SHA in the other recent reachable history proves that exact identity was present. A bounded overlap is a lower bound on shared commits. Differences are emitted only for comparable complete windows, and refer to those observed default-branch windows. They cannot establish absence from all GitHub branches. No force-push, synchronization or push time is inferred from commit time or a missing match.
+
+AgentController run evidence keeps its existing distinction between steps and implementations delivered to PR. The durable implementation summary retains repository and issue number. The implementation result contains a PR number in transient output, with no durable exact issue-to-produced-PR or commit identity in the run summary. GitHub's merged-PR evidence and AgentController's delivery evidence therefore remain separate milestones. Branch names or contributor identity cannot establish whether a change was made manually, with AI assistance, or by AgentController. Exact future attribution would require a durable implementation-result record with the repository identity, issue, PR number, commit SHA and verification timestamps. [Run metadata producer](../../AgentController/agent_controller/operations.py) · [Implementation result](../../AgentController/agent_controller/implementation.py)
+
+### GitHub read access
+
+`sources.gitHub` reads GitHub REST over HTTPS using a dedicated read token. It presents default-branch commit windows and recent activity, issues and PRs counted separately, merge times, published releases and observed workflow results where endpoints are accessible. A successful Actions run is observed CI evidence. The collector cannot establish that an arbitrary workflow represents verification for a particular delivery. Window coverage and section errors are exposed per repository. Missing permissions and incomplete pages keep partial or unknown values distinct from known zero. GitHub release tags describe recorded release versions. The separate local tag inventory describes locally reachable tags. The GitHub PR endpoint reports merge time and PR identity. GitHub API version 2026-03-10 omits the historical merge SHA field, and no merge SHA is inferred. GitHub and local commit observations can overlap and are kept as separate series.
+
+GET requests follow bounded same-origin pagination, use conditional requests where supported, and back off after rate limits and transient failures. Readable sections can remain useful when another section lacks permission. The cache is shared across browsers. Thirty-day GitHub aggregates and safe repo metadata survive HomeOps restart in a versioned checkpoint. Authentication, raw replies and conditional-request cache keys are never persisted there. A GitHub 404 can represent an unavailable, renamed, removed or inaccessible repository. Merges, published releases and notable workflow failures contribute sparse events with source times. Local conflict events and GitHub outages use the shared 30-day event retention and deduplication. [GitHub REST best practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)
+
+Create a **fine-grained personal access token** in GitHub **Settings → Developer settings → Personal access tokens → Fine-grained tokens**. Select the effective resource owner and only the repositories the wallboard should read. Give these repository permissions.
+
+| Permission | Access | Used for |
+| --- | --- | --- |
+| Metadata | Read, included automatically | Repo identity and default branch |
+| Contents | Read | Commits and releases with their version tags |
+| Issues | Read | Issue counts and history |
+| Pull requests | Read | PR lifecycle and time to merge |
+| Actions | Read | Workflow runs and conclusions |
+
+An organization can require approval for the token. AgentController credentials, the gh CLI session and Git credential helpers stay separate. The token is optional. Missing configuration leaves GitHub as **Ej konfigurerad**, and local Git remains independent. [GitHub fine-grained token setup](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token) · [GitHub REST permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)
+
+Enter the token through a masked prompt in the HomeOps repository as the BQ service owner, then reload HomeOps through the normal BQ procedure. User Secrets are read by the standard Development profile.
+
+```powershell
+$phase6Secure = Read-Host 'GitHub read token' -AsSecureString
+try {
+    $phase6Value = [System.Net.NetworkCredential]::new('', $phase6Secure).Password
+    @{ 'Operations:GitHub:ReadToken' = $phase6Value } |
+        ConvertTo-Json -Compress |
+        dotnet user-secrets set --project .\src\HomeOps.Api
+} finally {
+    Remove-Variable phase6Value,phase6Secure -ErrorAction SilentlyContinue
+}
+```
+
+The token goes only to the GitHub API origin, and HTTP logging is disabled for this client. Never put the value in a command argument, appsettings, source control or a screenshot. For another deployment profile, provide `Operations__GitHub__ReadToken` through that profile's protected process configuration. The presentation endpoint retains the existing read-only loopback access.
+
+## Adding a widget
+
+1. Reuse an existing bounded projection when possible. Register one `IOperationsSource` per new independent source. Publish optional source times, a bounded typed payload and a meaningful change key.
+2. Publish only selected, allowlisted events with stable identifiers. Use source time for facts and observation time for derived state. Keep routine polls and private source text out of the display model.
+3. Add the widget markup and renderer under `wwwroot/operations` and place it in the CSS grid. Retain visible status and layout as the values change.
+4. Verify 1920 × 1080 plus a smaller viewport, source isolation, unknown values, stale data and recovery. Additional screens should share cached source reads.

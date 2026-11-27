@@ -1,0 +1,315 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+
+namespace HomeOps.Api.Operations;
+
+internal sealed class OpenAiUsageOptions : OperationsSourceOptions
+{
+    public string? AdminApiKey { get; set; }
+    public decimal? MonthToDateAlertAmount { get; set; }
+    public string AlertCurrency { get; set; } = "USD";
+}
+
+internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHttpClientFactory clients, TimeProvider clock)
+    : IOperationsSource
+{
+    private static readonly string[] UsageKinds =
+        ["completions", "images", "audio_speeches", "audio_transcriptions", "embeddings"];
+
+    private readonly OpenAiUsageOptions _options = options.Value.OpenAiUsage;
+    private readonly Dictionary<string, DateTimeOffset> _optionalRetry = new(StringComparer.Ordinal);
+    private DateTimeOffset? _costRetry;
+    private (DateOnly Month, decimal? Amount)? _previousMonth;
+
+    public string Key => "openAiUsage";
+    public OperationsSourceOptions Options => _options;
+
+    public async Task<OperationsReading> ReadAsync(CancellationToken cancellationToken)
+    {
+        var secret = _options.AdminApiKey?.Trim();
+        if (string.IsNullOrEmpty(secret))
+        {
+            return new(null, null, NotConfigured: true);
+        }
+
+        var now = clock.GetUtcNow();
+        if (_costRetry is { } retryAt && retryAt > now)
+        {
+            throw new HttpRequestException("OpenAI telemetry is waiting for the next permitted request.");
+        }
+
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var month = today.AddDays(1 - today.Day);
+        var lastSeven = today.AddDays(-6);
+        var lastThirty = today.AddDays(-29);
+        using var client = clients.CreateClient("OperationsOpenAi");
+        var costStart = month < lastThirty ? month : lastThirty;
+        var costs = await ReadCostAsync(client, secret, costStart, now, cancellationToken);
+        _costRetry = null;
+
+        // These sections have their own retry deadlines. A failed usage endpoint does not erase costs.
+        // The optional requests are parallel, while this source still permits only one poll at a time.
+        var usageResults = await Task.WhenAll(UsageKinds.Select(kind =>
+            ReadUsageAsync(client, kind, secret, lastSeven, now, cancellationToken)));
+        foreach (var (kind, _, next) in usageResults)
+        {
+            if (next is { } deadline)
+            {
+                _optionalRetry[kind] = deadline;
+            }
+            else
+            {
+                _optionalRetry.Remove(kind);
+            }
+        }
+
+        var currentMonth = Amounts(costs.Values.Where(day => day.Date >= month).SelectMany(day => day.Lines));
+        var todayAmounts = Amounts(costs.Values.Where(day => day.Date == today).SelectMany(day => day.Lines));
+        var sevenAmounts = Amounts(costs.Values.Where(day => day.Date >= lastSeven).SelectMany(day => day.Lines));
+        var thirtyAmounts = Amounts(costs.Values.Where(day => day.Date >= lastThirty).SelectMany(day => day.Lines));
+        var days = Enumerable.Range(0, 30).Select(index =>
+        {
+            var date = lastThirty.AddDays(index);
+            return costs.TryGetValue(date, out var day)
+                ? new OpenAiCostDay(date, Amounts(day.Lines), true)
+                : new OpenAiCostDay(date, [], false);
+        }).ToArray();
+
+        var projects = costs.Values.Where(day => day.Date >= lastThirty)
+            .SelectMany(day => day.Lines)
+            .GroupBy(line => line.Project, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => new OpenAiCostProject(group.Key, Amounts(group)))
+            .ToArray();
+
+        var available = usageResults.Where(result => result.Rows is not null).ToArray();
+        var categories = available.Select(result => AggregateUsage(result.Kind, result.Rows!)).ToArray();
+        var models = available.SelectMany(result => result.Rows!
+                .GroupBy(row => row.Model, StringComparer.Ordinal)
+                .Select(group => (Name: group.Key, Metric: AggregateUsage(result.Kind, group.ToArray()))))
+            .OrderByDescending(item => item.Metric.Requests)
+            .ThenBy(item => item.Name, StringComparer.Ordinal)
+            .Take(40)
+            .Select(item => new OpenAiModelUsage(item.Name, item.Metric.Kind, item.Metric.Requests,
+                item.Metric.InputTokens, item.Metric.OutputTokens, item.Metric.CachedInputTokens,
+                item.Metric.Images, item.Metric.Characters, item.Metric.Seconds))
+            .ToArray();
+
+        var reportedThrough = costs.Count == 0 ? (DateTimeOffset?)null : costs.Values.Max(day => day.Through);
+        var coverage = new OpenAiCostCoverage(costs.ContainsKey(today), Covers(lastSeven), Covers(lastThirty), Covers(month));
+        var payload = new OpenAiUsageData(todayAmounts, sevenAmounts, thirtyAmounts, currentMonth, days, projects, models,
+            categories, false, "UTC", reportedThrough, coverage,
+            usageResults.Where(result => result.Rows is null).Select(result => result.Kind).ToArray());
+        var observed = clock.GetUtcNow();
+        return new(payload, reportedThrough ?? observed, SucceededAt: observed,
+            Events: CostAlert(currentMonth, month, coverage.MonthToDate, observed));
+
+        bool Covers(DateOnly start) => Enumerable.Range(0, today.DayNumber - start.DayNumber + 1)
+            .All(index => costs.ContainsKey(start.AddDays(index)));
+    }
+
+    private IReadOnlyList<OperationsEvent> CostAlert(OpenAiMoney[] monthly, DateOnly month, bool complete, DateTimeOffset now)
+    {
+        if (_options.MonthToDateAlertAmount is not { } threshold || threshold <= 0 ||
+            Currency(_options.AlertCurrency) is not { } currency || !complete)
+        {
+            return [];
+        }
+
+        var amount = monthly.FirstOrDefault(cost => cost.Currency == currency)?.Amount;
+        var previous = _previousMonth;
+        _previousMonth = (month, amount);
+        if (previous is { } baseline && baseline.Month == month && baseline.Amount < threshold && amount >= threshold)
+        {
+            var period = month.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            return [new OperationsEvent($"openai:month-cost:{period}:{currency}",
+                Key, null, "apiCostThreshold", null, now, "info",
+                $"OpenAI API passerade den valda månadsgränsen ({currency}).", "transition")];
+        }
+        return [];
+    }
+
+    private async Task<Dictionary<DateOnly, CostBucket>> ReadCostAsync(HttpClient client, string secret,
+        DateOnly since, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var buckets = new Dictionary<DateOnly, CostBucket>();
+        try
+        {
+            await ReadPagesAsync(client, "costs", "project_id", 31, secret, since, now, ReadBucket, cancellationToken);
+        }
+        catch (TelemetryRequestException error)
+        {
+            _costRetry = error.RetryAt;
+            throw;
+        }
+        return buckets;
+
+        void ReadBucket(JsonElement bucket, DateOnly date, DateTimeOffset through)
+        {
+            var lines = TelemetryHttp.Array(bucket, "results").EnumerateArray().Select(entry =>
+            {
+                if (!entry.TryGetProperty("amount", out var amount) ||
+                    !amount.TryGetProperty("value", out var value) || value.ValueKind != JsonValueKind.Number ||
+                    !value.TryGetDecimal(out var cost) ||
+                    Currency(TelemetryHttp.String(amount, "currency")) is not { } currency)
+                {
+                    throw new InvalidDataException("Incomplete OpenAI cost data.");
+                }
+
+                var id = TelemetryHttp.String(entry, "project_id");
+                var name = id is not null && id.StartsWith("proj_", StringComparison.Ordinal)
+                    ? TelemetryHttp.DisplayName(id, secret)
+                    : null;
+                return new CostLine(name ?? "Utan projekt", currency, cost);
+            }).ToArray();
+            buckets.Add(date, new(date, through, lines));
+        }
+    }
+
+    private async Task<(string Kind, UsageRow[]? Rows, DateTimeOffset? Next)> ReadUsageAsync(
+        HttpClient client, string kind, string secret, DateOnly since, DateTimeOffset now, CancellationToken token)
+    {
+        if (_optionalRetry.TryGetValue(kind, out var imminent) && imminent > now)
+        {
+            return (kind, null, imminent);
+        }
+
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
+        bounded.CancelAfter(TimeSpan.FromSeconds(12));
+        var rows = new List<UsageRow>();
+        try
+        {
+            await ReadPagesAsync(client, $"usage/{kind}", "model", 7, secret, since, now, ReadBucket, bounded.Token);
+            return (kind, rows.ToArray(), null);
+        }
+        catch (TelemetryRequestException error)
+        {
+            return (kind, null, error.RetryAt);
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or JsonException or
+            InvalidOperationException || error is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            return (kind, null, now.AddMinutes(5));
+        }
+
+        void ReadBucket(JsonElement bucket, DateOnly date, DateTimeOffset through)
+        {
+            foreach (var row in TelemetryHttp.Array(bucket, "results").EnumerateArray())
+            {
+                rows.Add(new(TelemetryHttp.DisplayName(TelemetryHttp.String(row, "model"), secret) ?? "Okänd modell",
+                    TelemetryHttp.NonNegativeInteger(row, "num_model_requests"),
+                    TelemetryHttp.NonNegativeInteger(row, "input_tokens"),
+                    TelemetryHttp.NonNegativeInteger(row, "output_tokens"),
+                    TelemetryHttp.NonNegativeInteger(row, "input_cached_tokens"),
+                    TelemetryHttp.NonNegativeInteger(row, "images"),
+                    TelemetryHttp.NonNegativeInteger(row, "characters"),
+                    TelemetryHttp.NonNegativeInteger(row, "seconds")));
+            }
+        }
+    }
+
+    private async Task ReadPagesAsync(HttpClient client, string path, string groupBy, int limit, string secret,
+        DateOnly since, DateTimeOffset now, Action<JsonElement, DateOnly, DateTimeOffset> readBucket, CancellationToken token)
+    {
+        var start = new DateTimeOffset(since.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).ToUnixTimeSeconds();
+        var end = Math.Max(start + 1, now.ToUnixTimeSeconds());
+        var uri = FormattableString.Invariant(
+            $"https://api.openai.com/v1/organization/{path}?start_time={start}&end_time={end}&bucket_width=1d&limit={limit}&group_by={groupBy}");
+        var cursors = new HashSet<string>(StringComparer.Ordinal);
+        var dates = new HashSet<DateOnly>();
+        var cursor = "";
+        for (var page = 0; page < 12; page++)
+        {
+            var request = new Uri(uri + cursor);
+            using var content = await TelemetryHttp.GetAsync(client, request, secret, clock, token);
+            var root = content.RootElement;
+            foreach (var bucket in TelemetryHttp.Array(root, "data").EnumerateArray())
+            {
+                if (TelemetryHttp.NonNegativeInteger(bucket, "start_time") is not { } startTime ||
+                    TelemetryHttp.NonNegativeInteger(bucket, "end_time") is not { } endTime ||
+                    startTime < start || startTime >= end || endTime <= startTime ||
+                    startTime % 86400 != 0 || endTime - startTime > 86400)
+                {
+                    throw new InvalidDataException("Invalid OpenAI usage bucket boundaries.");
+                }
+                var date = DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(startTime).UtcDateTime);
+                if (!dates.Add(date))
+                {
+                    throw new InvalidDataException("Repeated OpenAI usage bucket.");
+                }
+                var through = DateTimeOffset.FromUnixTimeSeconds(Math.Min(endTime, end));
+                readBucket(bucket, date, through);
+            }
+
+            if (!root.TryGetProperty("has_more", out var hasMore) ||
+                hasMore.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                throw new InvalidDataException("Invalid OpenAI usage pagination.");
+            }
+            if (!hasMore.GetBoolean())
+            {
+                return;
+            }
+
+            var next = TelemetryHttp.String(root, "next_page");
+            if (string.IsNullOrWhiteSpace(next) || next.Length > 1024 ||
+                next.Contains(secret, StringComparison.Ordinal) || !cursors.Add(next))
+            {
+                throw new InvalidDataException("Invalid OpenAI usage pagination.");
+            }
+            cursor = "&page=" + Uri.EscapeDataString(next);
+        }
+        throw new InvalidDataException("OpenAI usage exceeded the page limit.");
+    }
+
+    private static string? Currency(string? value) =>
+        value is { Length: 3 } && value.All(char.IsAsciiLetter) ? value.ToUpperInvariant() : null;
+
+    private static OpenAiMoney[] Amounts(IEnumerable<CostLine> lines) =>
+        lines.GroupBy(line => line.Currency, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => new OpenAiMoney(group.Key, group.Sum(line => line.Cost)))
+            .ToArray();
+
+    private static OpenAiUsageMetric AggregateUsage(string kind, UsageRow[] rows) => new(kind,
+        Sum(rows, row => row.Requests), Sum(rows, row => row.InputTokens), Sum(rows, row => row.OutputTokens),
+        Sum(rows, row => row.CachedInputTokens), Sum(rows, row => row.Images), Sum(rows, row => row.Characters),
+        Sum(rows, row => row.Seconds));
+
+    private static long? Sum(UsageRow[] rows, Func<UsageRow, long?> value)
+    {
+        if (rows.Length == 0)
+        {
+            return null;
+        }
+        long total = 0;
+        foreach (var row in rows)
+        {
+            if (value(row) is not { } count || count > long.MaxValue - total)
+            {
+                return null;
+            }
+            total += count;
+        }
+        return total;
+    }
+
+    private sealed record CostLine(string Project, string Currency, decimal Cost);
+    private sealed record CostBucket(DateOnly Date, DateTimeOffset Through, CostLine[] Lines);
+    private sealed record UsageRow(string Model, long? Requests, long? InputTokens, long? OutputTokens,
+        long? CachedInputTokens, long? Images, long? Characters, long? Seconds);
+}
+
+internal sealed record OpenAiMoney(string Currency, decimal Amount);
+internal sealed record OpenAiCostDay(DateOnly Date, OpenAiMoney[] Amounts, bool Reported);
+internal sealed record OpenAiCostProject(string Name, OpenAiMoney[] Amounts);
+internal sealed record OpenAiCostCoverage(bool Today, bool LastSevenDays, bool LastThirtyDays, bool MonthToDate);
+internal sealed record OpenAiModelUsage(string Name, string Kind, long? Requests, long? InputTokens, long? OutputTokens,
+    long? CachedInputTokens, long? Images, long? Characters, long? Seconds);
+internal sealed record OpenAiUsageMetric(string Kind, long? Requests, long? InputTokens, long? OutputTokens,
+    long? CachedInputTokens, long? Images, long? Characters, long? Seconds);
+internal sealed record OpenAiUsageData(OpenAiMoney[] Today, OpenAiMoney[] LastSevenDays, OpenAiMoney[] LastThirtyDays,
+    OpenAiMoney[] MonthToDate, OpenAiCostDay[] Days, OpenAiCostProject[] Projects, OpenAiModelUsage[] Models,
+    OpenAiUsageMetric[] Usage, bool CreditsAvailable, string Timezone, DateTimeOffset? CostReportedThrough,
+    OpenAiCostCoverage Coverage, string[] MissingSections);

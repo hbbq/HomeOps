@@ -4,3 +4,5 @@
 .vscode/
 *.user
 *.suo
+
+src/HomeOps.Api/App_Data/operations/

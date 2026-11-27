@@ -99,6 +99,30 @@ public sealed class MeasurementPersistenceServiceTests
     }
 
     [Fact]
+    public async Task PersistAsync_ConfirmedUnchangedTemperatureKeepsExistingMeasurements()
+    {
+        var fixture = new PersistenceFixture();
+        var initial = fixture.Sample(
+            "smartthings",
+            "main/temperatureMeasurement/temperature",
+            20m,
+            fixture.Timestamp);
+        var confirmation = initial with
+        {
+            ConfirmedAt = fixture.Timestamp.AddDays(1),
+            ProviderReportedAt = initial.Timestamp
+        };
+
+        await fixture.Service.PersistAsync([initial], CancellationToken.None);
+        var added = await fixture.Service.PersistAsync([confirmation], CancellationToken.None);
+
+        await using var db = fixture.CreateDbContext();
+        Assert.Equal(0, added);
+        Assert.Equal(initial.Timestamp, Assert.Single(await db.Measurements.ToListAsync()).Timestamp);
+        Assert.Equal(initial.Timestamp, Assert.Single(await db.ExposedMeasurements.ToListAsync()).Timestamp);
+    }
+
+    [Fact]
     public async Task PersistAsync_InOrderObservationsUpdateExposedState()
     {
         var fixture = new PersistenceFixture();
