@@ -256,6 +256,9 @@ internal sealed record OperationsMeasurement(
     DateTimeOffset? LastSourceReportedAt,
     string ObservationStatus)
 {
+    [JsonIgnore]
+    internal DateTimeOffset? AcquisitionAttemptAt { get; init; }
+
     // Only Overview measurements need to associate readings from the same device.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? DeviceId { get; init; }
@@ -333,7 +336,7 @@ internal static class OperationsMeasurements
 
         return new(point.PointId, point.DeviceName, point.PointName, point.Kind, point.Unit,
             point.Value, point.ObservedAt, lastChangedAt, stale, history ?? [], observation?.ConfirmedAt,
-            observation?.SourceReportedAt ?? (!smartThings ? point.ObservedAt : null), status);
+            observation?.SourceReportedAt ?? (!smartThings ? point.ObservedAt : null), status) { AcquisitionAttemptAt = health?.LastAttemptAt };
     }
 
     public static OperationsReading Reading(IReadOnlyList<OperationsMeasurement> measurements, object data,

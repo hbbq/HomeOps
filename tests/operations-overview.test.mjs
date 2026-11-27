@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { createAttention, selectActivity } from "../src/HomeOps.Api/wwwroot/operations/overview/issues.js";
+import { attentionView, selectActivity } from "../src/HomeOps.Api/wwwroot/operations/overview/issues.js";
 import { activityTimestamp, attentionPresentation } from "../src/HomeOps.Api/wwwroot/operations/overview/monitor-presentation.js";
 import { resolveProfile, variants } from "../src/HomeOps.Api/wwwroot/operations/overview/profile.js";
 import { openAiProjectLabel, quotaReference, serviceStatus, tokenCount, wakaDuration, wakaProjectRows, widgets } from
@@ -133,52 +133,32 @@ test("SMHI warning needs current matching geography and can have no end time", (
   assert.equal(selectActivity(events, manifest, now).length, 0);
 });
 
-function context(t, sources, connected = true) {
-  return { now: t, connected, snapshot: { serverTime: iso(t), sources: Object.fromEntries(
-    Object.entries(sources).map(([key, data]) => [key, { status: "ready", freshness: "fresh", availability: "online",
-      lastObservationAt: iso(t), lastAttemptAt: iso(t), data }])
-  ) } };
-}
-
-test("one BQ incident per service, two observations, explicit recovery, and intentional stop", () => {
-  const monitor = createAttention(manifest);
-  const fault = { name: "local", running: true, management: "unmanaged", readiness: "unready", expected: "running" };
-  const disabled = { name: "other", running: false, management: "none", readiness: "notRunning", expected: "stopped" };
-  const bq = (t, item) => context(t, { services: { services: [item, disabled] } });
-  assert.equal(monitor.assess(bq(now, fault)).issues.length, 0);
-  assert.equal(monitor.assess(bq(now, fault)).issues.length, 0);
-  const established = monitor.assess(bq(now + 60_000, fault));
-  assert.deepEqual(established.issues.map(issue => issue.id), ["service:local"]);
-  assert.equal(established.transitions.length, 1);
-  const healthy = { ...fault, management: "managed", readiness: "ready" };
-  assert.equal(monitor.assess(bq(now + 120_000, healthy)).issues.length, 1);
-  const recovered = monitor.assess(bq(now + 180_000, healthy));
-  assert.equal(recovered.issues.length, 0);
-  assert.equal(recovered.transitions.length, 2);
-  assert.ok(recovered.transitions.at(-1).text.startsWith("Återställt"));
-  assert.equal(recovered.transitions[0].sourceTime, null);
+test("independent clients and reloads immediately render the server episode, age and verified recovery", () => {
+  const issue = { id: "service/bq/db", episodeId: "episode-1", entity: "db", rule: "service",
+    firstObservedAt: iso(now - 3_600_000), confirmedAt: iso(now - 3_540_000), coverage: "fresh" };
+  const active = { issues: [issue], total: 1, complete: true, transitions: [] };
+  const snapshot = { serverTime: iso(now), attention: active, sources: {} };
+  const first = attentionView({ snapshot, connected: true });
+  const reload = attentionView({ snapshot: structuredClone(snapshot), connected: true });
+  assert.deepEqual(first, reload);
+  assert.equal(reload.issues[0].firstObservedAt, issue.firstObservedAt);
+  const offline = attentionView({ snapshot, connected: false });
+  assert.equal(offline.complete, false);
+  assert.deepEqual(offline.issues, active.issues);
+  const recovery = { id: "recovery-1", type: "attentionRecovered", episodeId: issue.episodeId };
+  const recovered = attentionView({ connected: true, snapshot: { attention: {
+    issues: [], total: 0, complete: true, transitions: [recovery] } } });
+  assert.deepEqual(recovered, { issues: [], complete: true, transitions: [recovery] });
 });
 
-test("Codex thresholds are hysteretic without replacing cached state during a connection failure", () => {
-  const monitor = createAttention(manifest);
-  const state = (t, remaining) => context(t, { codexCapacity: { source: "appServer",
-    windows: [{ id: "weekly", label: "7 dagar", remainingPercent: remaining }] } });
-  assert.equal(monitor.assess(state(now, 14)).issues.length, 1);
-  assert.equal(monitor.assess({ ...state(now + 1000, 18), connected: false }).issues.length, 1);
-  assert.equal(monitor.assess(state(now + 2000, 18)).issues.length, 1);
-  assert.equal(monitor.assess(state(now + 3000, 22)).issues.length, 0);
-});
-
-test("primary conflicts only and undefined stats stay unknown", () => {
-  const monitor = createAttention(manifest);
-  const trees = [{ kind: "primary", status: "clean", upstreamStatus: "noUpstream", untrackedFiles: 0 },
-    { kind: "agentController", conflictedFiles: 500, operation: "merge" }];
-  const version = t => context(t, { gitLocal: { repositories: [{ id: "repo", name: "Repo", worktrees: trees }] } });
-  monitor.assess(version(now));
-  assert.equal(monitor.assess(version(now + 60_000)).issues.length, 0);
-  trees[0].status = "unknown";
-  monitor.assess(version(now + 120_000));
-  assert.deepEqual(monitor.assess(version(now + 180_000)).issues.map(issue => issue.id), ["gitIncomplete:repo"]);
+test("raw observations cannot create an episode or verify normal coverage in the browser", () => {
+  const sources = { services: { status: "ready", data: { services: [
+    { name: "db", running: false, expected: "running" },
+  ] } } };
+  for (const minutes of [0, 1, 5, 60]) {
+    assert.deepEqual(attentionView({ connected: true, snapshot: { sources, serverTime: iso(now + minutes * 60_000) } }),
+      { issues: [], transitions: [], complete: false });
+  }
 });
 
 test("quota histories do not connect across a reset and pace needs known duration", () => {
@@ -193,18 +173,6 @@ test("quota histories do not connect across a reset and pace needs known duratio
   assert.equal(serviceStatus({ expected: "stopped", running: false })[1], "muted");
 });
 
-
-test("Oddmint pause uses confirmed dispatch evidence and excludes Quant-only states", () => {
-  const monitor = createAttention(manifest);
-  const active = { overview: { mode: "autonomous" }, quant: { paused: true },
-    finance: { automationBudget: { paused: false } } };
-  const snapshot = (time, business) => context(time, { oddmintBusiness: business });
-  monitor.assess(snapshot(now, active));
-  assert.equal(monitor.assess(snapshot(now + 1000, active)).issues.length, 0);
-  const paused = { ...active, finance: { automationBudget: { paused: true } } };
-  monitor.assess(snapshot(now + 2000, paused));
-  assert.deepEqual(monitor.assess(snapshot(now + 3000, paused)).issues.map(issue => issue.id), ["oddmintMode:mode"]);
-});
 
 test("the versioned D selection retires permanent month economics only for D", () => {
   assert.equal(manifest.revision, "9.5");
@@ -221,11 +189,11 @@ test("Attention distinguishes complete and limited evidence and ranks discoverie
   assert.deepEqual(attentionPresentation({ issues: [], complete: false }),
     { rows: [], more: 0, limited: true, empty: "No detected issues" });
   const issues = [
-    { id: "warn-new", severity: "warning", since: now - 10, observedAt: now - 5 },
-    { id: "error-old", severity: "error", since: now - 50, observedAt: now - 40 },
-    { id: "error-new", severity: "error", since: now - 70, observedAt: now - 20 },
-    { id: "warn-new", severity: "warning", since: now - 10, observedAt: now - 5 },
-    { id: "warn-old", severity: "warning", since: now - 50, observedAt: now - 20 },
+    { id: "warn-new", severity: "warning", confirmedAt: iso(now - 5) },
+    { id: "error-old", severity: "error", confirmedAt: iso(now - 40) },
+    { id: "error-new", severity: "error", confirmedAt: iso(now - 20) },
+    { id: "warn-new", severity: "warning", confirmedAt: iso(now - 5) },
+    { id: "warn-old", severity: "warning", confirmedAt: iso(now - 20) },
   ];
   const result = attentionPresentation({ issues, complete: false });
   assert.deepEqual(result.rows.map(issue => issue.id), ["error-new", "error-old", "warn-new"]);

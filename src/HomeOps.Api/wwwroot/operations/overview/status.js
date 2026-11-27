@@ -26,13 +26,15 @@ export function statusBar(context, assessment, refined = false) {
   const fallbackWind = !Number.isFinite(wind?.value) && Number.isFinite(period?.windSpeedMetersPerSecond);
   const internetStatus = source(context, "internet");
   const internet = internetStatus.data;
+  const outage = assessment.issues.find(issue => issue.rule === "internet");
+  const internetState = outage ? "outage" : internet?.state === "outage" ? "unknown" : internet?.state;
   const connection = {
     online: ["Tillgängligt", "good"],
     partial: ["Delvis tillgängligt", "warn"],
     dnsProblem: ["DNS-problem", "warn"],
     outage: ["Avbrott", "bad"],
     unknown: ["Kontrollerar", "muted"]
-  }[internet?.state] ?? [statusText(internetStatus), "muted"];
+  }[internetState] ?? [statusText(internetStatus), "muted"];
   const bqStatus = source(context, "services");
   const services = items(bqStatus.data?.services);
   const running = services.filter(service => service.running === true).length;
@@ -73,14 +75,15 @@ export function statusBar(context, assessment, refined = false) {
       (temperature?.stale || weather.status !== "ready") &&
         el("small", "", temperature?.stale && weather.status === "ready" ? "Inaktuell" : statusText(weather))),
     forecastField, refined && windField);
-  const online = internetStatus.status === "ready" && internet?.state === "online" && !internet.checking;
-  const internetUnknown = !["online", "partial", "dnsProblem", "outage"].includes(internet?.state);
-  const internetLabel = refined && (internetUnknown || internet?.checking)
+  const online = internetStatus.status === "ready" && internetState === "online" && !internet?.checking;
+  const internetUnknown = !["online", "partial", "dnsProblem", "outage"].includes(internetState);
+  const internetLabel = !outage && refined && (internetUnknown || internet?.checking)
     ? internet?.checking ? "Kontrollerar" : "Okänd anslutning" : connection[0];
   const internetField = refined && online
     ? field("Internet", el("span", "internet-online", el("span", "internet-dot"), latency ?? "—"), null, "good")
-    : field("Internet", internetStatus.status === "ready" ? internetLabel : statusText(internetStatus),
-      latency, internetStatus.status === "ready" ? connection[1] : "muted");
+    : field("Internet", outage || internetStatus.status === "ready" ? internetLabel : statusText(internetStatus),
+      outage ? (outage.freshness === "fresh" && internetStatus.status === "ready" ? null : "Inaktuellt underlag") : latency,
+      outage || internetStatus.status === "ready" ? connection[1] : "muted");
   return el("div", "status-grid" + (refined ? " status-refined" : ""),
     clock, weatherGroup, !refined && windField, internetField,
     field(refined ? "BQ" : "BQ-tjänster", bqStatus.data ? running + "/" + services.length + (refined ? "" : " kör") : "—",

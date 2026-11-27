@@ -36,7 +36,7 @@ internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHt
         var now = clock.GetUtcNow();
         if (_costRetry is { } retryAt && retryAt > now)
         {
-            throw new HttpRequestException("OpenAI telemetry is waiting for the next permitted request.");
+            throw new OperationsDeferredException();
         }
 
         var today = DateOnly.FromDateTime(now.UtcDateTime);

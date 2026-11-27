@@ -25,9 +25,15 @@ internal sealed record OperationsSourceSnapshot(
     DateTimeOffset? LastSuccessAt,
     DateTimeOffset? LastObservationAt,
     DateTimeOffset? LastChangeAt,
-    object? Data);
+    object? Data)
+{
+    // A successfully read producer heartbeat can itself be stale.
+    internal bool SuccessfulStaleRead { get; init; }
+}
 
 internal sealed record OperationsSnapshot(
     DateTimeOffset ServerTime,
     IReadOnlyDictionary<string, OperationsSourceSnapshot> Sources,
-    IReadOnlyList<OperationsEvent> Activity);
+    IReadOnlyList<OperationsEvent> Activity,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    AttentionProjection? Attention = null);

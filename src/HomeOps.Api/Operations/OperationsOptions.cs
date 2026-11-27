@@ -2,6 +2,9 @@ namespace HomeOps.Api.Operations;
 
 internal sealed class OperationsOptions
 {
+    public string AttentionPath { get; set; } = "App_Data/operations/attention-v1.json";
+    public int AttentionRetentionDays { get; set; } = 90;
+
     public bool AllowRemoteAccess { get; set; }
     public string ActivityPath { get; set; } = "App_Data/operations/activity-v1.json";
 

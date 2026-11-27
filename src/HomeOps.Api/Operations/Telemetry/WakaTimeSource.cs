@@ -39,7 +39,7 @@ internal sealed class WakaTimeSource(IOptions<OperationsOptions> options, IHttpC
         var now = clock.GetUtcNow();
         if (_retryAt is { } deadline && deadline > now)
         {
-            throw new HttpRequestException("WakaTime telemetry is waiting for the next permitted request.");
+            throw new OperationsDeferredException();
         }
 
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, Stockholm).DateTime);

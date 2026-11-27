@@ -73,8 +73,10 @@ function agentWork(context, history) {
 
 function agentIssue(queue, assessment) {
   const failures = queue.data?.stages?.implementation_error;
-  if (isFresh(queue) && failures > 0) return status("Implementation errors · " + tokenCount(failures), "error");
-  const recurring = rows(assessment?.issues).filter(issue => issue.id?.startsWith("agentRecurring:"));
+  if (assessment?.issues.some(issue => issue.rule === "agentFailed")) {
+    return status(failures > 0 ? "Implementation errors · " + tokenCount(failures) : "Implementation errors", "error");
+  }
+  const recurring = rows(assessment?.issues).filter(issue => issue.rule === "agentRecurring");
   if (recurring.length === 0) return null;
   const subject = subjectName(recurring[0].project);
   return el("span", "ow-status ow-agent-issue", "Repeated failures",
@@ -199,8 +201,8 @@ function stateIndicator(text, tone, visible = true) {
 function residentReading(instance, context, fresh, issues) {
   const work = fresh && instance.running === true ? instance.activity : null;
   const workState = field({ working: ["Working", "healthy"], idle: ["Idle", "muted"] }, work, ["Unknown", "muted"]);
-  const issue = issues.find(issue => issue.id === "residentWakes:" + instance.id ||
-    issue.id?.startsWith("residentConnector:" + instance.id + "/"));
+  const issue = issues.find(issue => issue.rule === "residentWakes" && issue.entity === instance.id ||
+    issue.rule === "residentConnector" && issue.project === instance.id);
   const health = !fresh ? ["Health unknown", "muted"]
     : instance.running === false ? ["Worker missing", "error"]
     : instance.health === "failed" ? ["Failed", "error"]
@@ -211,7 +213,7 @@ function residentReading(instance, context, fresh, issues) {
     work: status(...workState),
     health,
     problem: fresh && health[1] === "healthy" && issue
-      ? issue.id.startsWith("residentWakes:") ? "Wake failures" : "Integration fault"
+      ? issue.rule === "residentWakes" ? "Wake failures" : "Integration fault"
       : null,
     lastWake: relativeWake(instance.lastWakeAt, context.now),
     wakes: visiblePair(instance.wakesToday, instance.wakesSevenDays),
@@ -229,7 +231,7 @@ function refinedResident(context, envelope, instances, assessment) {
   const issues = rows(assessment?.issues).filter(issue => issue.system === "Resident");
   const fresh = isFresh(envelope);
   const readings = limit.visible.map(instance => residentReading(instance, context, fresh, issues));
-  const globalFaults = issues.filter(issue => issue.id?.startsWith("residentConnector:/"));
+  const globalFaults = issues.filter(issue => issue.rule === "residentConnector" && !issue.project);
   const warning = globalFaults.length
     ? status("Runtime integration fault" + (globalFaults.length > 1 ? " · " + globalFaults.length : ""), "attention") : null;
   const showTable = instances.length > 2;

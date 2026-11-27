@@ -29,6 +29,7 @@ internal static class OperationsCenterExtensions
         services.AddSingleton<IOperationsSource, OpenAiUsageSource>();
         services.AddSingleton<IOperationsSource, WakaTimeSource>();
         services.AddSingleton<OperationsActivity>();
+        services.AddSingleton<AttentionEngine>();
         services.AddSingleton<IOperationsSource, HomeOperationsSource>();
         services.AddSingleton<IOperationsSource, AcquisitionOperationsSource>();
         services.AddSingleton<IOperationsSource, AgentControllerHistorySource>();

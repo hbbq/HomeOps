@@ -52,7 +52,7 @@ internal sealed class AgentControllerHistorySource(
 
         var (active, idleConfirmed, workObservedAt) = FindActive(current, now);
         var projection = AgentHistoryProjection.Build(current, active, now);
-        var data = projection.Data with { IdleConfirmed = idleConfirmed, WorkObservedAt = workObservedAt };
+        var data = projection.Data with { IdleConfirmed = idleConfirmed, WorkObservedAt = workObservedAt, ScannedAt = timeProvider.GetUtcNow() };
         return new(data, current.LatestAt, Events: projection.Events);
     }
 

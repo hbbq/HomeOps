@@ -25,6 +25,7 @@ internal static class OverviewEndpoints
 
     internal static void MapOperationsOverview(this WebApplication app)
     {
+        app.MapGet("/operations/overview", Page).ExcludeFromDescription();
         app.MapGet("/operations/overview-a", Page).ExcludeFromDescription();
         app.MapGet("/operations/overview-c", Page).ExcludeFromDescription();
         app.MapGet("/operations/overview-d", Page).ExcludeFromDescription();

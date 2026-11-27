@@ -1,6 +1,33 @@
-# Operations Center
+# Operations Center 1.0
 
-Open `http://localhost:54110/operations` with the standard BQ HomeOps profile. Operations Center is a passive Swedish wall display with Stockholm time. The 1920 × 1080 layout combines current weather and forecast, gives AgentController and shared activity more space, and keeps the home, Oddmint, Windows and four development telemetry cards visible alongside BQ services and Resident. Smaller screens reflow. Oddmint owns Oddtime and the display continues the existing UTC-based Oddtime clock while HQ data is current.
+Open **[Operations Center Overview](http://localhost:54110/operations/overview)** on the BQ host for the recommended 1920 × 1080 wall display. It gives the owner a continuously updated, read-only view of the home, workspace, development work, AI usage, local services and operational problems. The display uses Stockholm time, with Swedish and English labels. The server collects data and tracks problems while the screen is off.
+
+| Display | Use |
+| --- | --- |
+| [Overview](http://localhost:54110/operations/overview) | Recommended fixed overview. Resolves to the same page, profile ID `overview-d`, widgets, CSS and configuration as Overview D. |
+| [Overview D](http://localhost:54110/operations/overview-d) | Explicit link to the selected layout. Existing bookmarks continue to work. |
+| [Overview A](http://localhost:54110/operations/overview-a) | Alternative with three thematic columns and the information selected for A. |
+| [Overview C](http://localhost:54110/operations/overview-c) | Alternative with current state above history and the information selected for C. |
+| [Hybrid](http://localhost:54110/operations/hybrid) | Rotating Development, Quant Lab and Infrastructure scenes with fixed status and overview regions. |
+| [Original dashboard](http://localhost:54110/operations) | Original responsive wallboard, including the combined weather/forecast, shared activity, development, home and infrastructure cards. |
+
+### Reading the recommended screen
+
+| Permanent area | What to read |
+| --- | --- |
+| Global status | Stockholm clock, outdoor station temperature and wind, forecast condition, local connection, internet and BQ status, and the count of confirmed, profile-relevant problems. |
+| Home | Indoor temperature by room and its recent trend. Battery and sensor warnings use confirmed problems. |
+| Workspace | State of the primary worktree in each tracked repository. |
+| Development | Coding time, project distribution and Git/GitHub activity for their respective reporting windows. |
+| Codex Capacity | Remaining quota, window progress, resets and the age and origin of the capacity sample. |
+| OpenAI API | Reported API cost, daily history, project costs and token usage when the reporting window is covered. |
+| Codex Activity | Observed local coding sessions and tokens, with account statistics when available. |
+| AgentController | Verified active work, pipeline and completed steps or deliveries. |
+| Resident | Runtime and enabled instances, recent wakes and observed work. |
+| Oddmint | Business operating mode, staff, work and genuine operational activity. Quant Lab belongs to Hybrid's dedicated scene. |
+| BQ | Registered services, running state, expectations and available readiness evidence. |
+| Activity Feed | Selected recent source events and verified problem transitions, grouped and bounded for the wall display. |
+| Attention | Active episodes, severity, observed age, coverage and the number beyond the visible rows. |
 
 ## Hybrid wallboard
 
@@ -18,21 +45,21 @@ The front end uses native browser modules in [operations/hybrid](../src/HomeOps.
 
 ### Information selection and definitions
 
-The [version 1 information manifest](operations-center/information-manifest.v1.json) gives stable IDs to the 66 approved A items and references the phase 7 data catalogue groups where applicable. The catalogue describes available information independently. An unclassified item awaits selection. The pilot content exercises visualizations and layout without assigning a B, C, D or E classification.
+The [Hybrid information manifest](operations-center/information-manifest.v1.json) gives stable IDs to its approved A items and references the phase 7 data catalogue groups. Its selection model predates Overview. The Overview manifest uses P for permanent information, V for conditional information with an explicit triggering rule or event, and R for reserve. In Overview, anything outside the explicit P/V scope is reserved, including unselected subfields and events from otherwise visible sources. The Hybrid Quant Lab scene has its own selection.
 
 - Workspace Status uses each repo's primary worktree projection. The table shows uncommitted files, added and deleted tracked lines compared directly to HEAD, separate untracked files, and commits ahead of known local tracking. Zero, unavailable status, no upstream, access failures and conflicts have different representations. The production set of ten primary repos fits. The linked pilot table shows a bounded selection and its overflow count.
 - AgentController presents only process-correlated work as verified active. Autonomous queue items, owner decisions, blockers and requests for more information have distinct labels. Completed flow steps and implementations delivered to PR use the separate history aggregates.
 - The weather station supplies the outdoor temperature. The nearest forecast period supplies the symbol and condition with a forecast timestamp. OpenAI cost windows are UTC and report upstream coverage instead of treating expected reporting delay as an outage. WakaTime's day is Stockholm time. Known Codex window duration and reset permit a uniform elapsed-time reference for current App Server data. The reference is a comparison baseline. Reset countdowns and event ages update in place.
 - Oddmint keeps the source's Oddtime format. Only real activity is used for employee work states. The Operations counts show decisions and all listed owner actions separately. Their intersection is absent from the API, so disjoint remaining actions cannot be derived. Completed real jobs are UTC and the Quant Lab values represent simulated portfolios and backtests.
-- The global exception count is scoped to verified BQ service issues, with partial coverage shown where applicable. An all-system issue count needs a separate exception model. Sunrise, sunset and internet status await future data sources. Current hardware statistics, disk and the full service list remain available in Infrastructure.
+- Hybrid's status band counts verified BQ service issues and shows partial coverage where applicable. Its Infrastructure scene includes current hardware statistics, disk and the full service list. The fixed Overview profiles use the shared server Attention projection for their own count and include internet probe status in their status row.
 
 ### Verification
 
-Run node --test tests/operations-hybrid.test.mjs using Node 22 or newer from the repository. The optional Windows [browser check](../tests/operations-hybrid.browser.mjs) uses the installed Edge browser with a temporary profile. Pass synthetic for isolated failure, layout and rotation checks seeded from the local read-only snapshot. Pass live and an output directory for one 1920 × 1080 screenshot per configured pilot. Use HYBRID_EDGE_PATH if Edge is installed at a different path. Screenshot data are visible wallboard fields. Keep live artifacts in a suitable local location.
+Run `node --test tests/operations-hybrid.test.mjs` using Node 22 or newer from the repository. The optional Windows [browser check](../tests/operations-hybrid.browser.mjs) uses the installed Edge browser with a temporary profile. Pass synthetic for isolated failure, layout and rotation checks seeded from the local read-only snapshot. Pass live and an output directory for one 1920 × 1080 screenshot per configured pilot. Use HYBRID_EDGE_PATH if Edge is installed at a different path. Screenshot data are visible wallboard fields. Keep live artifacts in a suitable local location.
 
 ## Static Overview profiles
 
-Open [Overview A](http://localhost:54110/operations/overview-a) for three thematic columns, [Overview C](http://localhost:54110/operations/overview-c) for current state above history, or [Overview D](http://localhost:54110/operations/overview-d) for the selected layout. D pairs Codex Capacity and OpenAI API above a full-width Codex Activity panel and places Activity Feed and Attention below the three thematic columns. The three passive 1920 × 1080 displays share a status row and the same 12 panels. `/operations/overview` is reserved for a later selection.
+Overview and Overview D both use the selected fixed layout. D pairs Codex Capacity and OpenAI API above a full-width Codex Activity panel and places Activity Feed and Attention below the three thematic columns. The three passive 1920 × 1080 layouts share a status row and the same 12 panels.
 
 [Display profiles](../src/HomeOps.Api/wwwroot/operations/overview/display-profiles.v1.json) define grid tracks, regions, widget placements, weights and variants. [The Overview information manifest](operations-center/overview-information-manifest.v1.json) defines permanent, conditional and reserve data, plus thresholds and an allowlist of event types. The manifest is embedded at build time. The original Operations Center and Hybrid keep their own presentation and information selection.
 
@@ -40,7 +67,9 @@ Each profile uses one ten-second snapshot feed per tab. `GET /api/operations/ove
 
 The display profile file includes common presentation options. `wakaTimeProjects` sets the number of individually displayed projects (1–12, default 6). Other sums the remaining reported project durations, and a coverage note marks missing or unreconciled data. `activityGroupMinutes` sets the repeat window (0–180, default 45). Grouping is limited to implementation starts with a known project and restarts of the same service, with matching event type, text, severity and time provenance. `openAiProjectAliases` maps exact project IDs to user-verified names. The display uses a compact ID when an alias is absent. D uses `activityImplementationLimit` and `activityRestartLimit` (0–8, default 2 each) for visible routine rows after grouping. Significant events get first selection for `activityPriorityHours` (0–72, default 24), then compete by recency. The resulting rows are ordered newest first. `capacityLowPercent` (default 10) and `capacityPaceTolerance` (default 5 percentage points) control visual quota color independently of Attention. [Phase 9.5 results](../../investigations/operations-center/phase9-overview-refinement/SUMMARY.md) · [Phase 9.4 baseline](../../investigations/operations-center/phase9-overview-d/SUMMARY.md)
 
-Attention has a stable incident key and uses distinct source observations to confirm state changes. Missing values remain unknown. API cost coverage uses a reporting grace period. Oddmint's own business data can verify UTC job counts. Manifest revision 9.5 assigns D's permanent Oddmint monthly revenue and expense to reserve. A and C keep the earlier selection. D's Today API cost stays visible as a dash while reporting is absent. Verified API credits require a balance source and have no reserved display area. Attention still runs per browser. Phase 9.6 will address shared server-side incident state. [Coverage and data gaps](../../investigations/operations-center/phase9-overview/COVERAGE.md) · [Rules and thresholds](../../investigations/operations-center/phase9-overview/ATTENTION_RULES.md) · [External sources](../../investigations/operations-center/phase9-overview/EXTERNAL_SOURCES.md) · [Browser QA](../../investigations/operations-center/phase9-overview/VISUAL_QA.md)
+HomeOps evaluates Attention after each collector result. A single persisted episode supplies its identity, age and transitions to every Overview client. Collection continues while all displays are closed. The Overview response adds `attention.issues`, `total`, `complete`, per-rule `coverage`, `transitions` and the combined `activity` feed under `attention`. Displayed duration starts at the first independent abnormal observation in the confirmed episode. Loss of evidence changes its coverage. Recovery requires verified observations.
+
+The default checkpoint is `App_Data/operations/attention-v1.json` relative to the content root. Configure `Operations:AttentionPath` and `Operations:AttentionRetentionDays` (default 90). Only closed episodes expire from history. State and transition evidence share an atomic checkpoint. A persistence failure limits coverage while the collector retries. A confirmed episode with stale evidence remains counted and is labelled accordingly. The panel says **No active issues** when relevant rules have sufficient coverage. **No detected issues** with **Limited coverage** means that no confirmed episode is visible and at least one relevant rule has insufficient evidence. The global count uses the same profile-filtered set, including issues beyond the visible rows. Missing verified API balance or Oddmint business evidence can keep live coverage limited. [Rule inventory](../../investigations/operations-center/phase9-server-attention/RULE_INVENTORY.md) · [State model](../../investigations/operations-center/phase9-server-attention/STATE_MODEL.md) · [Architecture and API](../../investigations/operations-center/phase9-server-attention/ARCHITECTURE.md) · [Browser QA](../../investigations/operations-center/phase9-server-attention/VISUAL_QA.md)
 
 ## Architecture and API
 
@@ -48,18 +77,32 @@ The module lives in `HomeOps.Api/Operations`. Each source has its own server-sid
 
 Each source reports `status`, `availability`, `freshness`, `lastAttemptAt`, `lastSuccessAt`, `lastObservationAt` and `lastChangeAt` as applicable. An unavailable source may retain its previous reading with an offline mark. Retrieve time and observation time can differ. A successful file read can find old data. A missing number remains unknown. The HomeOps observation projections, upstream collection and SMHI forecast have independent health evidence. Temperature charts use existing HomeOps SQL data. Windows charts use bounded recent samples and the API also carries persistent hourly aggregates.
 
-| Source | Read boundary and default interval |
-| --- | --- |
-| Home | Enabled SmartThings measures, exposed SQL values and bounded raw temperature history, every 30 s |
-| Weather and forecast | Existing SMHI station records every 5 min and shared `SmhiForecastService` every 15 min |
-| Acquisition | HomeOps-owned SmartThings and SMHI cycle/confirmation metadata, every 15 s |
-| AgentController snapshot | Schema 1 dashboard file, every 60 s |
-| AgentController history | Increments of `controller-runs.jsonl` and read-only managed runner process evidence, every 15 s |
-| Oddmint HQ | Existing HQ State JSON, every 20 s. Demo job/activity fields are excluded. |
-| Oddmint business | Cached loopback schema 1 export, read every 90 s. Oddmint refreshes its own projection every 120 s by default. |
-| Windows | Windows host and verified managed process-tree counters, every 15 s. Rate counters need two valid samples. |
-| BQ services | Service registry, runtime records, process/listener inventory and permitted loopback readiness checks, every 60 s |
-| Resident | Resident-owned schema 1 runtime snapshot, every 20 s. The host normally publishes every 30 s. |
+### Collector reference
+
+The 20 cache keys below map to independent collector loops. Intervals are the default delay after each acquisition finishes. “Stale after” is the default age of producer evidence, separate from request timeout. Override source settings under `Operations:<Source>` for the deployment. The browser reads one shared snapshot every ten seconds, irrespective of these cadences. [Collector defaults](../src/HomeOps.Api/Operations/OperationsOptions.cs) · [Registration](../src/HomeOps.Api/Operations/OperationsCenterExtensions.cs)
+
+| Cache key | Interval | Stale after | Read boundary and setup |
+| --- | ---: | ---: | --- |
+| `home` | 30 s | 6 h | Enabled SmartThings points in HomeOps SQL, bounded temperature history and provider confirmation metadata. Optional configured point IDs. |
+| `weather` | 5 min | 3 h | Existing SMHI station measurements from HomeOps SQL and the station acquisition configuration. |
+| `forecast` | 15 min | 8 h | Existing HomeOps SMHI forecast service and its configured coordinates. |
+| `acquisition` | 15 s | 60 s | In-process SmartThings and SMHI collector health, including per-provider attempts and confirmations. |
+| `smhiWarnings` | 2 min | 4 min | SMHI public HTTPS warnings. Uses configured location or forecast coordinates and requires a supported 60–240 s interval. |
+| `internet` | 2 min | 6 min | Configured independent HTTPS DNS probes. The shipped settings provide public endpoints. |
+| `gitLocal` | 90 s | 270 s | Read-only Git commands in the configured workspace and AgentController worktree inventory. Requires local Git and read permission. |
+| `gitHub` | 10 min | 30 min | GitHub REST for configured/discovered repositories. Requires a dedicated read token with the repository permissions described below. |
+| `gitComparison` | 90 s | 270 s | Compares compatible cached local/GitHub repository and branch evidence. No separate network access. |
+| `agentController` | 60 s | 4 min | Schema 1 dashboard JSON written by AgentController. |
+| `agentHistory` | 15 s | 90 s | Incremental controller-runs JSONL, cursor checkpoint and read-only managed runner evidence. An idle but successfully scanned log can still verify rule coverage. |
+| `codexCapacity` | 2 min | 10 min | Signed-in local Codex App Server or timestamped AgentController quota file. Requires access as the configured BQ user. |
+| `codexActivity` | 2 min | 10 min | Local rollout logs, configured workspace/worktree roots and optional account usage read. |
+| `openAiUsage` | 30 min | 2 h | OpenAI organization costs and usage endpoints. Requires a dedicated admin key. Authenticated retrieval and billing coverage have separate times. |
+| `wakaTime` | 10 min | 1 h | WakaTime summaries with a read-scoped OAuth token. |
+| `oddmint` | 20 s | 90 s | Loopback HQ State JSON. Oddmint supplies Oddtime and the live business mode. Demo job/activity fields are excluded. |
+| `oddmintBusiness` | 90 s | 6 min | Cached loopback schema 1 business export. Oddmint refreshes its own projection every 120 s by default. |
+| `resident` | 20 s | 95 s | Resident-owned schema 1 status export, normally published every 30 s. |
+| `windows` | 15 s | 60 s | Windows host and managed process-tree counters. Rate counters need two valid samples. |
+| `services` | 60 s | 3 min | BQ registry, local process/listener inventory, runtime records and permitted loopback readiness checks. Its configuration section is `Operations:BqServices`. |
 
 ## AgentController measures
 
@@ -83,7 +126,7 @@ Activity is a bounded local read model, implemented without an event bus. An eve
 
 AgentController contributes selected starts, confirmed progress, errors and delivery to PR. The two decision-gate states also supply observed changes after the first fresh snapshot establishes a silent baseline. Oddmint HQ contributes typed real job starts, completions and failures from its most recent entries. The separate business projection contributes selected durable milestones. Routine dispatch and raw messages are filtered. Transitions may be missed while a source is offline or when state changes between polls.
 
-Availability observations suppress a single failed poll and publish an outage after two consecutive failed collector observations. A known recovery clears an established incident. For acquisition this is duration across wallboard samples of provider status, so it does not assert two independent provider attempts. Initial snapshots establish silent baselines once per process. Error notifications that repeat within the same source, project and category over 15 minutes are collapsed in the feed without changing the run counts. Event IDs deduplicate source history across restarts. The atomic activity file keeps the newest 30 days and at most 4,096 entries. If persistence is unavailable, the in-memory feed continues and the service logs the storage failure.
+The original feed uses a per-source availability baseline and debounces repeated errors. Overview uses persistent server Attention for overlapping problem and recovery transitions. An unavailable source cannot verify recovery of any affected rule. Acquisition episodes use actual per-provider cycle markers. A restart restores candidate progress, active IDs, prior evidence and completed episodes. Source history deduplicates on event ID, and closely repeated error notifications from the same source, project and category within 15 minutes can collapse without changing the run counts. The atomic activity file keeps the newest 30 days and at most 4,096 entries. If persistence is unavailable, the in-memory feed continues and the service logs the storage failure.
 
 ## HomeOps collection health
 
@@ -111,7 +154,87 @@ Use the `Operations` settings section or double-underscore environment variables
 | `Operations:Windows:Drives` | `C:` and `D:` |
 | `Operations:<Source>:Enabled / IntervalSeconds / TimeoutSeconds / StaleAfterSeconds` | Per-source switch, polling delay, cancellation timeout and projection age threshold |
 
-Use `bq.ps1` for local deployment. Snapshot only HomeOps before an interruption and restore it through the manager. Its local process and readiness state come from BQ. The module never consumes display queues or calls source mutation routes. Build and run tests with `dotnet build HomeOps.sln` and `dotnet test HomeOps.sln`. [HomeOps run guide](../README.md) · [BQ service rules](../../AGENTS.md)
+### Where to change a setting
+
+| Change | Authoritative file or setting |
+| --- | --- |
+| Overview layout, widget variants, sizes and weights | [Overview display profiles](../src/HomeOps.Api/wwwroot/operations/overview/display-profiles.v1.json), with validation in [profile.js](../src/HomeOps.Api/wwwroot/operations/overview/profile.js). Edit the one `overview-d` entry to affect both D URLs. |
+| Overview panel content and charts | [Widget registry](../src/HomeOps.Api/wwwroot/operations/overview/widgets.js), `widgets-left.js`, `widgets-ai.js`, `widgets-right.js`, `widgets-charts.js` and their adjacent styles. The [screen controller](../src/HomeOps.Api/wwwroot/operations/overview/main.js) mounts the widgets and renders Activity Feed and Attention. |
+| Permanent, conditional and reserve selection | [Overview information manifest](operations-center/overview-information-manifest.v1.json). Its entries select Attention rules and its events select permitted sources, types, prefixes and projects. HomeOps embeds this file when built. |
+| Attention thresholds and confirmation | The manifest's `settings` holds battery, quota, CPU, RAM, disk, recurrence and grace windows. Internet confirmation uses `Operations:Internet:UnhealthySamples/RecoverySamples`. API cost alerts use `Operations:OpenAiUsage:MonthToDateAlertAmount` and `AlertCurrency`. New predicates belong in [server normalization](../src/HomeOps.Api/Operations/AttentionRules.cs) and the adjacent domain-specific rule files. |
+| Display-only quota colors, project aliases and Activity Feed row limits | The shared `presentation` object in the Overview display profiles. `openAiProjectAliases` maps exact API project IDs to display names. [Activity grouping and selection](../src/HomeOps.Api/wwwroot/operations/overview/activity-groups.js) consumes the repetition limits, priority hours and grouping interval. |
+| Hybrid fixed bands, scenes and rotation | [Hybrid display profiles](../src/HomeOps.Api/wwwroot/operations/hybrid/display-profiles.v1.json), [Hybrid modules](../src/HomeOps.Api/wwwroot/operations/hybrid/) and its separate [information manifest](operations-center/information-manifest.v1.json). |
+| Cache sources, collection interval, stale age, timeout and external configuration | [Collector defaults](../src/HomeOps.Api/Operations/OperationsOptions.cs), [application settings](../src/HomeOps.Api/appsettings.json) and the relevant `Operations:<Source>` section. Protected user/service configuration supplies credentials. The sections below cover Codex, OpenAI, WakaTime, GitHub, BQ, Resident and other source prerequisites. |
+| Read-only routes, projections and feed events | [Overview routes](../src/HomeOps.Api/Operations/OverviewEndpoints.cs), [source registration and original routes](../src/HomeOps.Api/Operations/OperationsCenterExtensions.cs), [collector projection](../src/HomeOps.Api/Operations/OperationsCollector.cs), [event retention](../src/HomeOps.Api/Operations/OperationsActivity.cs) and [Overview selection](../src/HomeOps.Api/Operations/OverviewSelection.cs). |
+| Persistence and retention | `Operations:AttentionPath`, `Operations:AttentionRetentionDays` and `Operations:ActivityPath`. [Engine](../src/HomeOps.Api/Operations/AttentionEngine.cs) · [Atomic checkpoint](../src/HomeOps.Api/Operations/AttentionStore.cs) |
+
+The payload is an allowlisted presentation projection. Keep credentials in the service owner's protected configuration and use the local origin for the screen. Overview enforces direct-loopback access to pages, its assets and its cache endpoint. `Operations:AllowRemoteAccess` controls the legacy snapshot endpoint. The Operations cache endpoints support GET; reading them performs no upstream fetch, acknowledgement or repair.
+
+### BQ operation
+
+From the workspace root, inspect the **homeops** service and its configured readiness URL. Status exits zero even when a service is stopped. Read the reported managed state and readiness. Start HomeOps through BQ when the operator wants it running. Configuration and the service command live in the [BQ service registry](../../bq.services.json). [Workspace service rules](../../AGENTS.md)
+
+```powershell
+Set-Location D:\SC\BQ
+.\bq.ps1 status homeops -Json
+(Invoke-WebRequest http://localhost:54110/ -UseBasicParsing).StatusCode
+```
+
+When deploying server code or an embedded manifest, snapshot the affected service before a necessary interruption, check the result of each operation and restore its previous managed state. Choose a unique state file for each deployment. The normal running service should be ready after restoration. A previously stopped service stays stopped. [HomeOps run guide](../README.md)
+
+```powershell
+$stateFile = Join-Path (Resolve-Path .bq) ("homeops-before-" + [guid]::NewGuid() + ".json")
+.\bq.ps1 snapshot homeops -StateFile $stateFile
+if ($LASTEXITCODE -ne 0) { throw 'HomeOps snapshot failed' }
+try {
+    .\bq.ps1 stop homeops
+    if ($LASTEXITCODE -ne 0) { throw 'HomeOps stop failed' }
+    dotnet build .\HomeOps\HomeOps.sln
+    if ($LASTEXITCODE -ne 0) { throw 'HomeOps build failed' }
+} finally {
+    .\bq.ps1 restore homeops -StateFile $stateFile
+    if ($LASTEXITCODE -ne 0) { throw 'HomeOps restore failed; inspect BQ status' }
+}
+.\bq.ps1 status homeops -Json
+```
+
+Reload existing wallboard tabs after deploying updated JavaScript or display profiles so they execute the current modules. Verify that the recommended URL opens the D layout. Reloading a tab preserves its server-owned issue IDs, age, history and source collection cadence.
+
+### Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Page opens but shows disconnected or last-received data | Check BQ readiness and read the cache locally. The tab retains its last snapshot during transport failure. Recovery of its connection appears after the next successful fetch. |
+| HTTP 403 on Overview | Open `http://localhost:54110/operations/overview` on the service host. Check the actual remote peer and avoid forwarding Overview through a proxy. |
+| Unknown values after startup | Inspect `sources.<key>.status`, `availability`, `freshness`, `lastAttemptAt`, `lastSuccessAt` and `lastObservationAt`. A cold source must finish its first acquisition. A rate-limited source follows its own backoff. |
+| Limited coverage with no detected issues | Inspect `attention.coverage` by rule, source and entity, then the corresponding producer requirement. Missing verified API balance or an unobservable Oddmint condition remains a documented gap. |
+| Active issue persists after a source goes offline | Inspect coverage, last observation and the rule's required recovery evidence. The server preserves the episode while waiting for independent valid observations. |
+| Persistently limited evidence after restart | Check service-owner read/write access, free space and HomeOps storage warnings for the configured Attention path. The server retries failed loads or saves; removing the checkpoint discards episode continuity. |
+| Unexpected layout or missing module | Check the URL/profile, reload the tab and validate the display-profile schema. For changes to the embedded manifest, verify the running build and use the BQ deployment procedure. |
+
+### Reproducing checks
+
+Run these commands on the BQ host with the solution's .NET SDK, Node 22 or newer and Microsoft Edge. The browser drivers use disposable Edge profiles at 1920 × 1080. They accept `HYBRID_EDGE_PATH` for a different Edge executable. Use a local artifact directory for captures of live wallboard data. Run live/snapshot checks after the configured collectors have populated their caches. [Overview browser driver](../tests/operations-overview.browser.mjs) · [Hybrid browser driver](../tests/operations-hybrid.browser.mjs)
+
+```powershell
+Set-Location D:\SC\BQ\HomeOps
+dotnet test HomeOps.sln -c Release
+$uiTests = Get-ChildItem .\tests\operations-*.test.mjs | ForEach-Object FullName
+node --test $uiTests
+$qa = Join-Path $env:TEMP ("homeops-qa-" + [guid]::NewGuid())
+node tests/operations-overview.browser.mjs "$qa/overview" http://localhost:54110
+node tests/operations-hybrid.browser.mjs live "$qa/hybrid" http://localhost:54110
+node tests/operations-hybrid.browser.mjs synthetic "$qa/hybrid-fixtures" http://localhost:54110
+```
+
+The Overview driver exercises the recommended URL, named variants, live layout and isolated synthetic scenarios. For repeatable synthetic coverage with a saved Overview cache snapshot, use `node tests/operations-overview.browser.mjs "$qa/frozen" http://localhost:54110 fixtures "<snapshot-file>"`. A repeated HTTP GET is a cache read and has no effect on problem confirmation. To check the contract interactively, inspect the selected fields in a fresh PowerShell console.
+
+```powershell
+$view = Invoke-RestMethod http://localhost:54110/api/operations/overview
+$view.attention | Select-Object complete,total
+$view.attention.issues | Select-Object id,episodeId,rule,firstObservedAt,lastObservedAt,coverage
+$view.attention.coverage | Where-Object status -NotIn 'fresh','notApplicable'
+```
 
 ## Security dependency update
 

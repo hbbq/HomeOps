@@ -8,6 +8,8 @@ internal sealed record AgentHistoryRecent(string Stage, string? Project, string 
 internal sealed record AgentHistoryTotals(int? Runs, int? Steps, int? Implementations, int? Failures);
 internal sealed record AgentHistoryProject(string Name, int Steps, int Implementations, int Failures);
 internal sealed record AgentHistoryRecurring(string Stage, string? Project, int Count, string Problem);
+internal sealed record AgentRecurrenceEvidence(string Repository, string Stage, bool Repeated, string LatestOutcome,
+    DateTimeOffset CompletedAt);
 internal sealed record AgentHistoryData(
     IReadOnlyList<AgentHistoryActive> Active,
     IReadOnlyList<AgentHistoryRecent> Recent,
@@ -20,6 +22,11 @@ internal sealed record AgentHistoryData(
     bool HasCompleteToday,
     bool HasCompleteSevenDays)
 {
+    [JsonIgnore]
+    internal IReadOnlyList<AgentRecurrenceEvidence> RecurrenceEvidence { get; init; } = [];
+
+    [JsonIgnore]
+    internal DateTimeOffset? ScannedAt { get; init; }
     public bool IdleConfirmed { get; init; }
     public DateTimeOffset? WorkObservedAt { get; init; }
 }
@@ -68,7 +75,20 @@ internal sealed record AgentHistoryProjection(AgentHistoryData Data, IReadOnlyLi
             .ToArray();
         var data = new AgentHistoryData(active, recent, metricsToday, metricsWeek, byProject, recurring,
             runs.Count(run => run.StartedAt is not null && run.Summary is null),
-            coverageSince, completeToday, completeWeek);
+            coverageSince, completeToday, completeWeek)
+        {
+            // Keep the bounded display rows independent of the evidence used to decide recovery.
+            RecurrenceEvidence = outcomes.Where(o => o.Repository != null && o.At >= weekStart)
+                .GroupBy(o => (Repository: o.Repository!.ToLowerInvariant(), o.Stage))
+                .Select(group =>
+                {
+                    var latest = group.MaxBy(o => o.At)!;
+                    var repeated = group.Where(o => o.Outcome is "error" or "verification_failed")
+                        .GroupBy(o => o.Outcome).Any(failure => failure.Count() >= 2);
+                    return new AgentRecurrenceEvidence(group.Key.Repository, group.Key.Stage, repeated,
+                        latest.Outcome, latest.At);
+                }).ToArray()
+        };
 
         // Distinct per subject for delivered implementations. Suppress repeated errors from one
         // stage/project/problem within 15 minutes while preserving their individual run counts.

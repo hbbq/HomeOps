@@ -1,11 +1,11 @@
 import { createSnapshotFeed } from "../hybrid/snapshot.js";
 import { age, el, source, stamp } from "../hybrid/ui.js";
 import { resolveProfile, tracks } from "./profile.js";
-import { createAttention, selectActivity } from "./issues.js";
+import { attentionView, selectActivity } from "./issues.js";
 import { statusBar } from "./status.js";
 import { groupActivity, selectActivityRows } from "./activity-groups.js";
 import { oddmintHeading } from "./widgets-right.js";
-import { activityTimestamp, refinedAttentionList } from "./monitor-presentation.js";
+import { activityTimestamp, evidenceNote, refinedAttentionList } from "./monitor-presentation.js";
 import { name } from "./widgets-ui.js";
 import { residentHeading, widgets } from "./widgets.js";
 
@@ -19,9 +19,9 @@ const titles = {
   activity: "Activity Feed", attention: "Attention"
 };
 const sourceNames = {
-  homeOps: "Home", gitLocal: "Workspace", gitHub: "GitHub",
-  agentController: "AgentController", services: "BQ", resident: "Resident", windows: "Windows",
-  codexCapacity: "Codex", codexActivity: "Codex", oddmint: "Oddmint", oddmintBusiness: "Oddmint",
+  homeOps: "Home", home: "Home", acquisition: "Home", weather: "Home", forecast: "Home", gitLocal: "Workspace", gitHub: "GitHub",
+  agentController: "AgentController", agentHistory: "AgentController", services: "BQ", resident: "Resident", windows: "Windows",
+  codexCapacity: "Codex", codexActivity: "Codex", oddmint: "Oddmint", oddmintBusiness: "Oddmint", oddmintMode: "Oddmint",
   openAiUsage: "OpenAI API", wakaTime: "WakaTime", internet: "Internet", smhiWarnings: "SMHI"
 };
 const secondsStamp = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", timeStyle: "medium" });
@@ -50,15 +50,15 @@ async function start() {
     json(prefix + "display-profiles.v1.json"),
     json(prefix + "information-manifest.v1.json")
   ]);
-  const id = location.pathname.split("/").filter(Boolean).at(-1);
+  const route = location.pathname.split("/").filter(Boolean).at(-1);
+  const id = route === "overview" ? "overview-d" : route;
   if (manifest?.schemaVersion !== 1 || !manifest.profiles?.includes(id) ||
       !Array.isArray(manifest.entries) || !Array.isArray(manifest.events) || !manifest.settings) {
     throw new Error("Ogiltigt informationsmanifest.");
   }
   const profile = resolveProfile(config, id);
-  const monitor = createAttention(manifest);
   const refined = id === "overview-d";
-  const presentation = { ...profile.presentation, batteryLowPercent: manifest.settings.battery.alarm };
+  const presentation = profile.presentation;
   board.dataset.profile = id;
   board.style.setProperty("--status-height", profile.statusHeight + "px");
   board.style.setProperty("--gap", profile.gap + "px");
@@ -90,14 +90,11 @@ async function start() {
   boot.hidden = true;
   document.title = "Operations Center · Overview " + id.at(-1).toUpperCase();
 
-  let latest = { snapshot: null, connected: null, now: Date.now() };
-  let assessment = monitor.current();
   const feed = createSnapshotFeed(refresh, fetch, "/api/operations/overview");
   let timer;
 
   function refresh(context) {
-    latest = context;
-    assessment = monitor.assess(context);
+    const assessment = attentionView(context);
     header.replaceChildren(statusBar(context, assessment, refined));
     for (const { id: widget, variant, body, panel, heading } of entries) {
       try {
@@ -113,7 +110,7 @@ async function start() {
             heading.append(el("span", "attention-coverage", "Limited coverage"));
           }
         }
-        const content = widget === "activity" ? activityList(context, variant, manifest, assessment, presentation) :
+        const content = widget === "activity" ? activityList(context, variant, manifest, presentation) :
           widget === "attention" ? (refined ? refinedAttentionList(context, assessment) : attentionList(context, assessment)) :
             widgets[widget](context, variant, presentation, assessment);
         body.replaceChildren(content);
@@ -137,10 +134,9 @@ async function start() {
       const seconds = Math.max(0, (Date.parse(node.dataset.overviewCountdown) - context.now) / 1000);
       if (Number.isFinite(seconds)) node.textContent = formatCountdown(seconds);
     }
-    if (latest.snapshot && Number.isFinite(assessment.nextCheckAt) && context.now >= assessment.nextCheckAt) refresh(context);
   }
 
-  refresh(latest);
+  refresh(feed.context());
   timer = setInterval(tick, 1000);
   void feed.start();
   window.addEventListener("pagehide", event => {
@@ -159,11 +155,10 @@ function formatCountdown(seconds) {
   return days ? days + " d " + hours + " h" : total >= 60 ? hours + " h " + minutes + " min" : minutes + " min";
 }
 
-function activityList(context, variant, manifest, assessment, presentation) {
+function activityList(context, variant, manifest, presentation) {
   const weather = source(context, "smhiWarnings");
-  const sourceEvents = selectActivity(context.snapshot?.activity, manifest, context.now,
-    weather.status === "ready" ? weather.data : null).filter(event => event.type !== "weatherWarning");
-  const events = [...new Map([...sourceEvents, ...assessment.transitions].map(event => [event.id, event])).values()];
+  const events = selectActivity(context.snapshot?.attention?.activity ?? context.snapshot?.activity, manifest,
+    context.now, weather.status === "ready" ? weather.data : null);
   const groups = groupActivity(events, presentation.activityGroupMinutes);
   const refined = variant === "refined";
   const capacity = variant === "compact" ? 5 : 8;
@@ -213,23 +208,24 @@ function attentionList(context, assessment) {
   if (!issues.length) return el("p", "muted empty-monitor",
     complete ? "Inga aktiva problem" : "Begränsat underlag");
   const list = el("ul", "attention-list");
-  const weather = issues.find(issue => issue.detail);
+  const weather = issues.find(issue => issue.rule === "smhi");
   const sorted = weather ? [weather, ...issues.filter(issue => issue !== weather)] : diverseIssues(issues);
   const limit = weather ? 1 : 3;
   for (const issue of sorted.slice(0, limit)) {
-    const date = new Date(issue.sourceTime ?? issue.since).toISOString();
+    const date = issue.firstObservedAt;
     const relative = el("span", "event-age", age(date, context.now));
     relative.dataset.age = date;
     const weatherTime = (label, value) => value && Number.isFinite(Date.parse(value))
       ? label + " " + dateAndTime.format(Date.parse(value))
       : null;
-    const details = issue.detail && el("small", "weather-meta", [
-      weatherTime("Publicerad", issue.detail.publishedAt), weatherTime("Levererad", issue.detail.retrievedAt)
+    const details = issue.rule === "smhi" && el("small", "weather-meta", [
+      weatherTime("Publicerad", issue.sourceTime), weatherTime("Levererad", source(context, "smhiWarnings").data?.retrievedAt)
     ].filter(Boolean).join(" · "), " · Tidskillnad mellan denna webbsida/tjänst och SMHI.se kan förekomma.");
-    const row = el("li", issue.detail ? "weather-issue" : "",
+    const row = el("li", issue.rule === "smhi" ? "weather-issue" : "",
       el("span", "event-mark " + issue.severity), relative,
       el("span", "event-system", [issue.system, issue.project].filter(Boolean).join(" / ")),
-      el("span", "issue-text", issue.text, details));
+      el("span", "issue-text", issue.text, evidenceNote(context, issue), details));
+    row.dataset.episodeId = issue.episodeId;
     row.dataset.severity = issue.severity;
     list.append(row);
   }

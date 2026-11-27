@@ -103,10 +103,9 @@ public sealed class GitHubOperationsTests
         var source = Source(transport, clock);
 
         var first = await source.ReadAsync(CancellationToken.None);
-        var second = await source.ReadAsync(CancellationToken.None);
+        await Assert.ThrowsAsync<OperationsDeferredException>(() => source.ReadAsync(CancellationToken.None));
 
         Assert.True(first.IsStale);
-        Assert.True(second.IsStale);
         Assert.Equal(expected, Assert.Single(source.LatestRepositories).Status);
         Assert.Single(transport.Requests);
         Assert.NotNull(Assert.IsType<GitHubTelemetry>(first.Data).RetryAt);

@@ -28,7 +28,7 @@ export function activityTimestamp(value, now) {
 export function attentionPresentation({ issues, complete }, limit = 3) {
   const sorted = issues.toSorted((a, b) =>
     severityRank[a.severity] - severityRank[b.severity] ||
-    (b.observedAt ?? b.since) - (a.observedAt ?? a.since) || a.id.localeCompare(b.id));
+    Date.parse(b.confirmedAt) - Date.parse(a.confirmedAt) || a.id.localeCompare(b.id));
   const seen = new Set();
   const unique = sorted.filter(issue => {
     if (seen.has(issue.id)) return false;
@@ -42,7 +42,7 @@ export function attentionPresentation({ issues, complete }, limit = 3) {
 }
 
 function issueText(issue) {
-  const kind = issue.id.split(":")[0];
+  const kind = issue.rule;
   if (kind === "battery") return "Low sensor battery · " + issue.text.split(" · ").at(-1);
   if (kind === "quota") return "Low capacity · " + issue.text.split(" · ").at(-1);
   if (kind === "agentFailed") return "Implementation failures · " + issue.text.split(" · ").at(-1);
@@ -55,13 +55,22 @@ function issueText(issue) {
   return descriptions[kind] ?? issue.text;
 }
 
+export function evidenceNote(context, issue) {
+  const stale = context.connected === false || ["stale", "unknown"].includes(issue.freshness);
+  // A fresh failed contact verifies a source outage while its dependent measurements lack evidence.
+  if (stale || issue.rule !== "source" && ["unavailable", "stale", "unevaluable"].includes(issue.coverage)) {
+    return el("span", "muted", " · Stale evidence");
+  }
+  return null;
+}
+
 export function refinedAttentionList(context, assessment) {
   const { rows, more, limited, empty } = attentionPresentation(assessment);
   if (!rows.length) return el("p", "attention-empty",
     el("span", "issue-symbol " + (limited ? "info" : "clear"), limited ? "○" : "●"), empty);
   const list = el("ul", "attention-list");
   for (const issue of rows) {
-    const date = new Date(issue.since).toISOString();
+    const date = issue.firstObservedAt;
     const relative = el("span", "event-age", age(date, context.now));
     relative.dataset.age = date;
     const icon = issue.severity === "error" ? "◆" : issue.severity === "warning" ? "▲" : "●";
@@ -71,7 +80,8 @@ export function refinedAttentionList(context, assessment) {
     const row = el("li", "", marker, relative,
       el("span", "issue-subject", el("span", "issue-system", issue.system),
         issue.project && name(issue.project, "", 21)),
-      el("span", "issue-text", text));
+      el("span", "issue-text", text, evidenceNote(context, issue)));
+    row.dataset.episodeId = issue.episodeId;
     row.dataset.severity = issue.severity;
     list.append(row);
   }

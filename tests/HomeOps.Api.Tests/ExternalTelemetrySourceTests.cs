@@ -145,7 +145,7 @@ public sealed class ExternalTelemetrySourceTests
 
         fail = false;
         clock.Now = LateNovember.AddMinutes(19);
-        await Assert.ThrowsAsync<HttpRequestException>(() => source.ReadAsync(default));
+        await Assert.ThrowsAsync<OperationsDeferredException>(() => source.ReadAsync(default));
         Assert.Single(transport.Requests);
         clock.Now = LateNovember.AddMinutes(20);
         Assert.NotNull((await source.ReadAsync(default)).Data);
@@ -264,7 +264,7 @@ public sealed class ExternalTelemetrySourceTests
         Assert.DoesNotContain(OAuth, failure.ToString());
         Assert.Single(transport.Requests);
         clock.Now = LateNovember.AddMinutes(10);
-        await Assert.ThrowsAsync<HttpRequestException>(() => source.ReadAsync(default));
+        await Assert.ThrowsAsync<OperationsDeferredException>(() => source.ReadAsync(default));
         Assert.Single(transport.Requests);
     }
 

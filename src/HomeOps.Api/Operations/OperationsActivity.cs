@@ -1,11 +1,17 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 
 namespace HomeOps.Api.Operations;
 
 internal sealed record OperationsEvent(string Id, string Source, string? Project, string Type,
-    DateTimeOffset? SourceTime, DateTimeOffset ObservedAt, string Severity, string Text, string Origin)
+    DateTimeOffset? SourceTime, DateTimeOffset ObservedAt, string Severity, string Text, string Origin,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Rule = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EpisodeId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Entity = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LegacyFeedOnly { get; init; }
     internal DateTimeOffset DisplayTime => SourceTime ?? ObservedAt;
 }
 
@@ -51,6 +57,7 @@ internal sealed class OperationsActivity
     private DateTimeOffset? _retryAt;
     private OperationsEvent[] _visible = [];
     private OperationsEvent[] _overview = [];
+    private OperationsEvent[] _episodeFeed = [];
 
     public OperationsActivity(IOptions<OperationsOptions> options, IHostEnvironment environment,
         ILogger<OperationsActivity> logger)
@@ -77,9 +84,12 @@ internal sealed class OperationsActivity
     internal IReadOnlyList<OperationsEvent> LatestOverview(DateTimeOffset now) =>
         Volatile.Read(ref _overview).Where(item => OverviewSelection.Default.InWindow(item, now)).ToArray();
 
+    internal IReadOnlyList<OperationsEvent> ForEpisodeFeed(DateTimeOffset now) =>
+        Volatile.Read(ref _episodeFeed).Where(item => OverviewSelection.Default.InWindow(item, now)).ToArray();
+
     internal void Observe(string key, string availability, DateTimeOffset observedAt,
         IReadOnlyList<OperationsEvent>? events, IReadOnlyDictionary<string, string>? healthSignals,
-        IReadOnlyList<AgentControllerDecision>? decisions = null)
+        IReadOnlyList<AgentControllerDecision>? decisions = null, bool serverAttention = false)
     {
         lock (_gate)
         {
@@ -88,7 +98,7 @@ internal sealed class OperationsActivity
             {
                 foreach (var item in events.OrderBy(item => item.DisplayTime))
                 {
-                    Add(item, observedAt);
+                    Add(item with { LegacyFeedOnly = serverAttention && ReplacedByAttention(item) }, observedAt);
                 }
             }
 
@@ -96,12 +106,12 @@ internal sealed class OperationsActivity
             {
                 ObserveDecisions(decisions, observedAt);
             }
-            Availability(key, availability, observedAt);
+            Availability(key, availability, observedAt, serverAttention);
             if (healthSignals is not null)
             {
                 foreach (var (source, status) in healthSignals)
                 {
-                    Availability(source, status, observedAt);
+                    Availability(source, status, observedAt, serverAttention);
                 }
             }
 
@@ -139,7 +149,17 @@ internal sealed class OperationsActivity
         _decisions = current;
     }
 
-    private void Availability(string key, string observation, DateTimeOffset now)
+    // Preserve producer events for legacy consumers. Overview displays the verified episode transition.
+    private static bool ReplacedByAttention(OperationsEvent item) => (item.Source, item.Type) switch
+    {
+        ("services", "serviceStopped" or "serviceReadinessLost" or "serviceParentExited" or "serviceRecovered") => true,
+        ("resident", "instanceUnhealthy" or "instanceRecovered") => true,
+        ("internet", "internetOutage" or "internetRecovered") => true,
+        ("openAiUsage", "apiCostThreshold") => true,
+        _ => false
+    };
+
+    private void Availability(string key, string observation, DateTimeOffset now, bool serverAttention)
     {
         if (!SourceNames.TryGetValue(key, out var source))
         {
@@ -171,7 +191,7 @@ internal sealed class OperationsActivity
         Add(new OperationsEvent($"availability:{key}:{type}:{now.UtcTicks}", source.Source, null,
             type, null, now, offline ? "warning" : "info",
             offline ? $"{source.Label} blev otillgänglig." : $"{source.Label} återhämtade sig.",
-            "transition"), now);
+            "transition") { LegacyFeedOnly = serverAttention }, now);
     }
 
     private void Add(OperationsEvent item, DateTimeOffset now)
@@ -258,8 +278,10 @@ internal sealed class OperationsActivity
         var sorted = _events.Values.OrderByDescending(item => item.DisplayTime)
             .ThenByDescending(item => item.ObservedAt).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray();
         Volatile.Write(ref _visible, sorted.Where(item => item.Source is not ("internet" or "smhiWarnings"))
-            .Take(6).ToArray());
-        Volatile.Write(ref _overview, sorted.Where(OverviewSelection.Default.Includes).Take(128).ToArray());
+            .Take(6).Select(item => item with { LegacyFeedOnly = false }).ToArray());
+        var overview = sorted.Where(OverviewSelection.Default.Includes).ToArray();
+        Volatile.Write(ref _overview, overview.Take(128).Select(item => item with { LegacyFeedOnly = false }).ToArray());
+        Volatile.Write(ref _episodeFeed, overview.Where(item => !item.LegacyFeedOnly).Take(128).ToArray());
     }
 
     private void Save(DateTimeOffset now)

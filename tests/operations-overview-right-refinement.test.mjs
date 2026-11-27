@@ -1,3 +1,5 @@
+import { statusBar } from "../src/HomeOps.Api/wwwroot/operations/overview/status.js";
+import { evidenceNote } from "../src/HomeOps.Api/wwwroot/operations/overview/monitor-presentation.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { agent, bq, oddmint, oddmintHeading, refinedServiceStatus, resident, residentHeading } from
@@ -50,7 +52,7 @@ test("AgentController reports verified work, separate decisions and throughput, 
     ],
   };
   const input = context({ agentController: ready(queue), agentHistory: ready(history) });
-  const panel = agent(input, "refined");
+  const panel = agent(input, "refined", null, { issues: [{ rule: "agentFailed" }] });
   assert.match(panel.textContent, /Working2 active runsImplementation errors · 1/);
   assert.match(panel.textContent, /ExampleProject · Implementation12m 38s/);
   assert.match(panel.textContent, /Unknown project · Review19s/);
@@ -106,8 +108,8 @@ test("Resident separates per-instance health and work, then switches to a bounde
 
   for (const id of ["Eta", "Delta", "Gamma", "Epsilon", "Zeta"]) data.instances.push(residentInput(id));
   const many = resident(input, "refined", null, { issues: [
-    { system: "Resident", id: "residentWakes:Alfa" },
-    { system: "Resident", id: "residentConnector:/camera" },
+    { system: "Resident", rule: "residentWakes", entity: "Alfa" },
+    { system: "Resident", rule: "residentConnector", project: null },
   ] });
   assert.deepEqual(many.findAll("tbody")[0].findAll("th").map(node => node.textContent),
     ["Alfa", "Beta", "Delta", "Epsilon", "Eta", "Gamma"]);
@@ -157,4 +159,28 @@ test("BQ distinguishes faults, readiness gaps, and intentional stops without nor
   assert.deepEqual(panel.findAll("li").map(node => node.textContent), ["Alfa", "BetaNot ready", "Zebra"]);
   assert.deepEqual(panel.findAll(".ow-state-indicator").map(node => node.dataset.tone), ["muted", "error", "healthy"]);
   assert.equal(panel.findAll(".ow-services")[0].style.get("--service-rows"), 2);
+});
+
+test("restored Internet outage owns the status row throughout the adapter's startup and recovery", () => {
+  const ctx = context({ internet: ready({ state: "online", checking: true, responseTimeMs: 15 }) });
+  const issue = { rule: "internet", severity: "error", freshness: "stale", coverage: "limited" };
+  const assessment = { issues: [issue], complete: false };
+  const field = () => statusBar(ctx, assessment, true).findAll(".status-field")
+    .find(node => node.textContent.startsWith("Internet"));
+  assert.equal(field().textContent, "InternetAvbrottInaktuellt underlag");
+  assert.match(evidenceNote(ctx, issue).textContent, /Stale evidence/);
+  issue.freshness = "fresh";
+  assert.equal(field().textContent, "InternetAvbrott");
+  assessment.issues = [];
+  ctx.snapshot.sources.internet.data = { state: "dnsProblem", checking: false };
+  assert.equal(field().textContent, "InternetDNS-problem");
+  ctx.snapshot.sources.internet.data.state = "partial";
+  assert.equal(field().textContent, "InternetDelvis tillgängligt");
+});
+
+test("a fresh failed collection verifies an outage while retained dependent evidence is qualified", () => {
+  const source = { rule: "source", coverage: "unavailable", freshness: "fresh" };
+  assert.equal(evidenceNote({ connected: true }, source), null);
+  assert.match(evidenceNote({ connected: true }, { ...source, rule: "cpu" }).textContent, /Stale evidence/);
+  assert.match(evidenceNote({ connected: false }, source).textContent, /Stale evidence/);
 });

@@ -9,6 +9,12 @@ import { setTimeout as wait } from "node:timers/promises";
 
 const [artifacts, live = "http://localhost:54110", mode, snapshotPath, baselineRoot] = process.argv.slice(2);
 const ids = ["a", "c", "d"];
+const rendered = `(() => ({
+    issues: [...document.querySelectorAll(".attention-list li")].map(row => [row.dataset.episodeId,
+      row.querySelector(".event-age").dataset.age]),
+    count: [...document.querySelectorAll(".status-field")].find(row =>
+      row.querySelector(".status-label")?.textContent === "Attention").querySelector("strong").textContent,
+  }))()`;
 assert.ok(artifacts, "Specify a screenshot directory.");
 await mkdir(resolve(artifacts), { recursive: true });
 const sourceRoot = new URL("../src/HomeOps.Api/wwwroot/operations/", import.meta.url);
@@ -32,17 +38,15 @@ let startError;
 browser.on("error", error => { startError = error; });
 
 let state = fixture;
-let updateAttempts = false;
 let apiRequests = 0;
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
   if (path === "/api/operations/overview") {
     apiRequests++;
     if (!state) { res.writeHead(503).end(); return; }
-    const payload = structuredClone(state);
-    if (updateAttempts) for (const row of Object.values(payload.sources)) {
-      row.lastAttemptAt = new Date().toISOString();
-    }
+    const payload = state.attention && !state.attention.activity
+      ? { ...state, attention: { ...state.attention, activity: [...state.activity, ...state.attention.transitions] } }
+      : state;
     respond("application/json", JSON.stringify(payload));
     return;
   }
@@ -50,7 +54,7 @@ const server = createServer(async (req, res) => {
     respond("application/json", useBaseline ? baseline.manifest : manifest);
     return;
   }
-  const name = /^\/operations\/overview-[acd]$/.test(path) ? "overview/display.html" : path.slice("/operations/".length);
+  const name = /^\/operations\/overview(?:-[acd])?\/?$/.test(path) ? "overview/display.html" : path.slice("/operations/".length);
   if (!/^(overview|hybrid)\/[a-z.0-9-]+\.(html|js|css|json)$/.test(name)) { res.writeHead(404).end(); return; }
   const types = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json" };
   const content = await readFile(new URL(name, useBaseline ? baseline.root : sourceRoot)).catch(() => undefined);
@@ -72,7 +76,8 @@ try {
   });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const origin = "http://127.0.0.1:" + server.address().port;
-  const targets = await fetch("http://127.0.0.1:" + activePort.split(/\r?\n/)[0] + "/json/list").then(response => response.json());
+  const devtools = "http://127.0.0.1:" + activePort.split(/\r?\n/)[0];
+  const targets = await fetch(devtools + "/json/list").then(response => response.json());
   page = await connect(targets.find(item => item.type === "page").webSocketDebuggerUrl);
   await page.send("Page.enable");
   await page.send("Emulation.setDeviceMetricsOverride", {
@@ -86,6 +91,11 @@ try {
     useBaseline = false;
   }
   if (mode !== "fixtures") {
+    await page.send("Page.navigate", { url: live + "/operations" });
+    await eventually(() => page.evaluate("document.querySelector('#view-status[data-status=ready]') !== null"));
+    assert.ok(await page.evaluate("document.querySelectorAll('.wallboard .widget').length >= 8 && document.querySelector('#board-updated').dateTime"));
+    console.log("Original Operations dashboard received its live snapshot.");
+    await compareLiveAliases(live, devtools);
     for (const id of ids) {
       await open(live, id);
       await inspect(id, id === "d" ? "refined-live" : "live");
@@ -117,8 +127,10 @@ try {
   assert.equal(await page.evaluate("document.querySelectorAll('.ow-resident-table tbody tr').length"), 0);
   await assertInventory(state);
   await inspect("d", "verified-normal");
+  await compareFrozenAlias(origin, "verified-normal");
 
   state = healthy(fixture);
+  state.attention.complete = false;
   state.sources.smhiWarnings.data.geographicCoverageComplete = false;
   state.sources.agentHistory.data.idleConfirmed = false;
   state.sources.codexCapacity.data.history = [];
@@ -134,6 +146,7 @@ try {
     !/credits/i.test(document.querySelector('[data-widget=openai]').textContent)`));
   assert.ok(await page.evaluate("!document.querySelector('.ow-home-grid > li:first-child .ow-spark svg')"));
   await inspect("d", "limited-coverage");
+  await compareFrozenAlias(origin, "limited-coverage", "/");
 
   state = healthy(fixture);
   const serviceStates = [
@@ -157,6 +170,8 @@ try {
   await inspect("d", "bq-states");
 
   state = groupedEvents(healthy(fixture));
+  state.attention.activity = state.activity;
+  state.activity = [];
   await open(origin, "d");
   const grouped = await page.evaluate(`Array.from(document.querySelectorAll(".activity-list li"), row => ({
     name: row.querySelector(".event-system")?.textContent,
@@ -232,7 +247,6 @@ try {
   await inspect("d", "inventory-stress");
 
   state = stressed;
-  updateAttempts = true;
   await open(origin, "d");
   await eventually(() => contains("attention", "more"));
   assert.ok(await contains("attention", "Limited coverage"));
@@ -244,19 +258,61 @@ try {
     document.querySelector("[data-widget=codex]").textContent.includes("3,2T")`));
   assert.ok(await page.evaluate("!document.body.textContent.includes('QUANT HIDDEN') && !document.body.textContent.includes('ROUTINE HIDDEN')"));
   await inspect("d", "attention");
+  await compareFrozenAlias(origin, "active");
+  const original = await page.evaluate(rendered);
+  assert.equal(Number(original.count), state.attention.total);
+  assert.equal(original.issues.length, 3);
+  assert.equal(new Set(original.issues.map(([id]) => id)).size, 3);
+  for (const [episode, date] of original.issues) {
+    assert.equal(date, state.attention.issues.find(issue => issue.episodeId === episode).firstObservedAt);
+  }
+  await page.send("Page.reload", { ignoreCache: true });
+  await eventually(() => page.evaluate("document.querySelector('.attention-list li') !== null"));
+  assert.deepEqual(await page.evaluate(rendered), original);
+  const secondTab = await fetch(devtools + "/json/new?about:blank", { method: "PUT" }).then(response => response.json());
+  const second = await connect(secondTab.webSocketDebuggerUrl);
+  try {
+    await second.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+    await second.send("Page.navigate", { url: origin + "/operations/overview-d" });
+    await eventually(() => second.evaluate("document.querySelector('.attention-list li') !== null"));
+    assert.deepEqual(await second.evaluate(rendered), original);
+    await second.send("Page.navigate", { url: origin + "/operations/overview-c" });
+    await eventually(() => second.evaluate("document.querySelector('#board[data-profile=overview-c] .attention-list li') !== null"));
+    const alternate = await second.evaluate(rendered);
+    assert.equal(alternate.count, original.count);
+    for (const [episode, date] of alternate.issues) {
+      assert.equal(date, state.attention.issues.find(issue => issue.episodeId === episode).firstObservedAt);
+    }
+  } finally {
+    second.close();
+    await fetch(devtools + "/json/close/" + secondTab.id);
+  }
 
   await page.evaluate(`window.overviewBefore = [...document.querySelectorAll(".panel")].map(node =>
     [node, JSON.stringify(node.getBoundingClientRect())]); true`);
   const before = apiRequests;
+  const stateBeforeDisconnect = state.attention;
   state = null;
   await eventually(() => page.evaluate("document.querySelector('[data-connection=offline]')?.textContent.includes('Frånkopplad')"));
   assert.ok(await contains("agent", "Unknown"));
   await inspect("d", "connection-offline");
+  assert.deepEqual(await page.evaluate(rendered), original);
+  assert.ok(await contains("attention", "Stale evidence"));
   state = healthy(fixture);
+  const recoveries = stateBeforeDisconnect.issues.map(issue => ({
+    id: issue.episodeId + ":recovered", episodeId: issue.episodeId, rule: issue.rule, entity: issue.entity,
+    source: issue.source, project: issue.project, type: "attentionRecovered",
+    text: "Återställt · " + issue.text, sourceTime: null, observedAt: fixture.serverTime,
+    severity: "info", origin: "transition",
+  }));
+  state.attention.transitions = [...recoveries, ...stateBeforeDisconnect.transitions];
   await eventually(() => page.evaluate("document.querySelector('[data-connection=online]') !== null"));
   assert.ok(await page.evaluate(`window.overviewBefore.every(([node, rect]) =>
     node.isConnected && JSON.stringify(node.getBoundingClientRect()) === rect)`));
   assert.ok(apiRequests - before < 8, "One feed requests the cache, shared by all panels.");
+  await assertEmptyAttention("No active issues", false);
+  assert.equal(await page.evaluate(rendered).then(row => row.count), "0");
+  assert.ok(await contains("activity", recoveries[0].text));
   await inspect("d", "connection-recovered");
 
   state = missing(fixture);
@@ -272,6 +328,11 @@ try {
         area: "Syntetiskt område", publishedAt: fixture.serverTime, endsAt: null },
     ],
   } };
+  const warning = state.sources.smhiWarnings.data.warnings[0];
+  state.attention = { complete: true, total: 1, transitions: [], issues: [{
+    ...qaIssue(state, "smhi", "smhiWarnings", "SMHI", warning.id, warning.area, "Orange varning · Snöfall", "error"),
+    sourceTime: warning.publishedAt,
+  }] };
   for (const id of ids) {
     await open(origin, id);
     assert.ok(await contains("attention", "Orange varning"));
@@ -301,10 +362,75 @@ try {
 }
 
 async function open(origin, id) {
-  await page.send("Page.navigate", { url: origin + "/operations/overview-" + id });
-  await eventually(() => page.evaluate("document.getElementById('board')?.dataset.profile === 'overview-" + id +
-    "' && document.querySelector('[data-connection=online]') !== null"));
-  await page.evaluate("document.fonts.ready.then(() => true)");
+  return openProfile(page, origin, "/operations/overview-" + id, "overview-" + id);
+}
+
+async function openProfile(tab, origin, path, id) {
+  await tab.send("Page.navigate", { url: origin + path });
+  await eventually(() => tab.evaluate(`location.pathname === ${JSON.stringify(path)} &&
+    document.getElementById("board")?.dataset.profile === ${JSON.stringify(id)} &&
+    document.querySelector('[data-connection=online]') !== null`));
+  await tab.evaluate("document.fonts.ready.then(() => true)");
+}
+
+async function compareFrozenAlias(origin, scenario, suffix = "") {
+  const selection = `(() => {
+    const panel = node => ({
+      widget: node.dataset.widget, variant: node.dataset.variant, text: node.textContent,
+      bounds: JSON.stringify(node.getBoundingClientRect()), charts: node.querySelectorAll("svg").length,
+      ages: [...node.querySelectorAll("[data-age]")].map(item => item.dataset.age),
+    });
+    const header = document.querySelector(".overview-status").cloneNode(true);
+    header.querySelector(".clock-value").textContent = "";
+    return { profile: document.querySelector("#board").dataset.profile, header: header.textContent,
+      panels: [...document.querySelectorAll(".panel")].map(panel) };
+  })()`;
+  const reference = await page.evaluate(selection);
+  await openProfile(page, origin, "/operations/overview" + suffix, "overview-d");
+  assert.deepEqual(await page.evaluate(selection), reference, "Frozen snapshot differs between routes: " + scenario);
+  await inspect("main", scenario);
+}
+
+async function compareLiveAliases(origin, devtools) {
+  const target = await fetch(devtools + "/json/new?about:blank", { method: "PUT" }).then(response => response.json());
+  const second = await connect(target.webSocketDebuggerUrl);
+  // Capture the same read-only payload the display receives, including episodes below the three-row limit.
+  const recordResponse = `const request = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await request(...args);
+      if (new URL(response.url).pathname === "/api/operations/overview" && response.ok) {
+        const { attention } = await response.clone().json();
+        window.qaEpisodes = attention.issues.map(({ id, episodeId, firstObservedAt, confirmedAt }) =>
+          [id, episodeId, firstObservedAt, confirmedAt]).sort();
+      }
+      return response;
+    };`;
+  const probe = await page.send("Page.addScriptToEvaluateOnNewDocument", { source: recordResponse });
+  try {
+    await second.send("Page.enable");
+    await second.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+    await second.send("Page.addScriptToEvaluateOnNewDocument", { source: recordResponse });
+    await Promise.all([
+      openProfile(page, origin, "/operations/overview", "overview-d"),
+      openProfile(second, origin, "/operations/overview-d", "overview-d"),
+    ]);
+    const current = await page.evaluate(rendered);
+    const episodes = await page.evaluate("window.qaEpisodes");
+    assert.ok(Array.isArray(episodes));
+    assert.deepEqual(await second.evaluate("window.qaEpisodes"), episodes);
+    assert.deepEqual(await second.evaluate(rendered), current);
+    await page.send("Page.reload", { ignoreCache: true });
+    await eventually(() => page.evaluate(`performance.getEntriesByType("navigation")[0]?.type === "reload" &&
+      document.querySelector('#board[data-profile=overview-d] [data-connection=online]') !== null`));
+    assert.deepEqual(await page.evaluate(rendered), current);
+    assert.deepEqual(await page.evaluate("window.qaEpisodes"), episodes);
+    await inspect("main", "live");
+    console.log("Live primary/overview-d tabs and primary reload matched", episodes.length, "server episodes.");
+  } finally {
+    await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: probe.identifier });
+    second.close();
+    await fetch(devtools + "/json/close/" + target.id);
+  }
 }
 
 async function assertEmptyAttention(label, limited) {
@@ -441,6 +567,7 @@ function healthy(snapshot) {
   src.oddmintBusiness.data.isDemo = false;
   src.oddmintBusiness.data.overview.mode = "autonomous";
   if (src.oddmintBusiness.data.finance?.automationBudget) src.oddmintBusiness.data.finance.automationBudget.paused = false;
+  copy.attention = { complete: true, total: 0, issues: [], transitions: [] };
   copy.activity = [];
   return copy;
 }
@@ -543,7 +670,37 @@ function stress(snapshot) {
     { id: "routine:1", source: "resident", type: "wakeCompleted", text: "ROUTINE HIDDEN",
       sourceTime: ts, observedAt: ts, severity: "info" }
   );
+  // Model a confirmed episode for each injected condition. The browser receives this projection
+  // directly, exactly as it receives a collector evaluation through the live endpoint.
+  const issues = [
+    qaIssue(fixture, "service", "services", "BQ", services[0].name, services[0].name, "Readiness-fel", "error"),
+    ...services.filter(row => !row.running && row.expected === "running").map(row =>
+      qaIssue(fixture, "service", "services", "BQ", row.name, row.name, "Oväntat stoppad", "error")),
+    ...sources.gitLocal.data.repositories.filter(row => row.id.startsWith("qa-")).map(row =>
+      qaIssue(fixture, "gitConflict", "gitLocal", "Workspace", row.id, row.name, "Oupplöst mergekonflikt", "error")),
+    qaIssue(fixture, "battery", "home", "Home", String(battery.pointId), rooms[0].deviceName, "Lågt sensorbatteri · 8 %"),
+    qaIssue(fixture, "sensor", "home", "Home", String(rooms[1].pointId), rooms[1].deviceName, "Temperaturvärde saknas"),
+    qaIssue(fixture, "quotaBlocked", "codexCapacity", "Codex", "blocked", null, "Användning spärrad"),
+    ...sources.codexCapacity.data.windows.filter(row => row.remainingPercent === 4).map(row =>
+      qaIssue(fixture, "quota", "codexCapacity", "Codex", row.id, row.label, "Låg återstående kapacitet · 4 %")),
+    ...residents.filter(row => row.id.startsWith("qa-")).map(row =>
+      qaIssue(fixture, "residentHealth", "resident", "Resident", row.id, row.name, "Aktiverad instans saknar worker")),
+  ];
+  const transitions = issues.map(issue => ({
+    id: issue.episodeId + ":active", type: "attentionActivated", episodeId: issue.episodeId,
+    source: issue.source, rule: issue.rule, entity: issue.entity, observedAt: issue.confirmedAt,
+    project: issue.project, sourceTime: null, severity: issue.severity, text: issue.text, origin: "transition",
+  }));
+  fixture.attention = { issues, total: issues.length, complete: false, transitions };
   return fixture;
+}
+
+function qaIssue(snapshot, rule, source, system, entity, project, text, severity = "warning") {
+  const id = [rule, source, entity].join(":");
+  const time = Date.parse(snapshot.serverTime);
+  return { id, episodeId: "qa-episode:" + id, rule, source, system, entity, project, text, severity,
+    firstObservedAt: new Date(time - 45 * 60_000).toISOString(), confirmedAt: new Date(time - 44 * 60_000).toISOString(),
+    lastObservedAt: snapshot.serverTime, coverage: "fresh", freshness: "fresh", sourceTime: null };
 }
 
 function setQuotaLevel(capacity, window, remainingPercent) {
@@ -583,6 +740,7 @@ function missing(snapshot) {
   for (const key of ["codexActivity", "wakaTime", "agentHistory", "gitHub", "openAiUsage"]) {
     fixture.sources[key] = { status: "offline", availability: "offline", freshness: "unknown", data: null };
   }
+  fixture.attention = { complete: false, total: 0, issues: [], transitions: [] };
   fixture.sources.home.data.measurements.forEach(point => point.history = []);
   fixture.sources.codexCapacity.data.history = [];
   return fixture;

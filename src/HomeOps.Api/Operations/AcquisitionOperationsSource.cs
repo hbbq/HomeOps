@@ -51,7 +51,7 @@ internal sealed class AcquisitionOperationsSource(
         var overdue = now - source.LastAttemptAt > interval * 3 + TimeSpan.FromMinutes(2);
         return new AcquisitionIntegration(id, overdue ? "unknown" : source.Status, source.LastAttemptAt,
             source.LastContactAt, source.LastSuccessfulCycleAt, source.LastObservationAt,
-            overdue ? "cycle-overdue" : source.Fault, source.MissingCount, source.FailedCount);
+            overdue ? "cycle-overdue" : source.Fault, source.MissingCount, source.FailedCount) { FreshFor = interval * 3 + TimeSpan.FromMinutes(2) };
     }
 }
 
@@ -66,4 +66,8 @@ internal sealed record AcquisitionIntegration(
     DateTimeOffset? LastObservationAt,
     string? Fault,
     int? MissingCount,
-    int? FailedCount);
+    int? FailedCount)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal TimeSpan? FreshFor { get; init; }
+}

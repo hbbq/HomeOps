@@ -8,6 +8,7 @@ internal sealed class OverviewSelection
     internal static readonly OverviewSelection Default = new(LoadManifest());
     private readonly Dictionary<(string Source, string Type), EventRule[]> _rules;
     private readonly TimeSpan _maxAge;
+    private readonly HashSet<string> _attentionRules;
 
     private OverviewSelection(byte[] json)
     {
@@ -21,11 +22,16 @@ internal sealed class OverviewSelection
         }
 
         _maxAge = TimeSpan.FromHours(manifest.Settings.ActivityMaxAgeHours);
+        _attentionRules = manifest.Entries.Where(entry => entry.Category == "V")
+            .SelectMany(entry => (entry.Rules ?? []).Append(entry.Id))
+            .Where(rule => rule != "all" && !rule.Contains('/')).ToHashSet(StringComparer.Ordinal);
         _rules = manifest.Events.GroupBy(rule => (rule.Source, rule.Type))
             .ToDictionary(group => group.Key, group => group.ToArray());
     }
 
     internal byte[] ManifestJson { get; }
+
+    internal bool IncludesRule(string rule) => _attentionRules.Contains(rule);
 
     internal bool Includes(OperationsEvent item) =>
         !item.Id.StartsWith("oddmint-business:quant-", StringComparison.OrdinalIgnoreCase) &&
@@ -45,7 +51,8 @@ internal sealed class OverviewSelection
         return output.ToArray();
     }
 
-    private sealed record Manifest(int SchemaVersion, EventRule[] Events, PresentationSettings Settings);
+    private sealed record Manifest(int SchemaVersion, EventRule[] Events, PresentationSettings Settings, Entry[] Entries);
+    private sealed record Entry(string Id, string Category, string[]? Rules);
     private sealed record PresentationSettings(int ActivityMaxAgeHours);
     private sealed record EventRule(string Source, string Type, string[]? IdPrefixes, string[]? Projects);
 }

@@ -47,7 +47,7 @@ internal sealed class SmhiWarningsOperationsSource(
 
         if (_retryAt > clock.GetUtcNow())
         {
-            throw new InvalidDataException("SMHI deferred its next warning request.");
+            throw new OperationsDeferredException();
         }
 
         using var client = clients.CreateClient(ClientName);

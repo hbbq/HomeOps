@@ -16,12 +16,14 @@ test("low battery belongs to the room's verified device identity, regardless of 
     battery(1, 0), battery(1, 19), battery(null, 17), battery(10, 20),
     battery(2, 21), battery(3, 8, { stale: true }), battery(3, 5, { observationStatus: "unknown" }),
   ];
-  const result = homeRoomReadings(measurements, 20);
+  measurements.forEach((point, index) => point.pointId = index + 1);
+  const issues = ["4", "5", "6", "7", "9", "10"].map(entity => ({ rule: "battery", entity }));
+  const result = homeRoomReadings(measurements, issues);
   assert.deepEqual(result.rooms.map(room => [room.point.deviceId, room.battery, room.problem]), [
     [2, undefined, null], [1, 0, "Sensor read failed"], [3, undefined, "Sensor reading missing"],
   ]);
   assert.equal(result.unassignedBatteries, 2);
-  assert.equal(homeRoomReadings(measurements, null).rooms[1].battery, undefined);
+  assert.equal(homeRoomReadings(measurements, []).rooms[1].battery, undefined);
 });
 
 test("workspace keeps reported zero, missing upstream and missing tracking statistics distinct", () => {

@@ -10,12 +10,12 @@ function temperatureRoom(point) {
 
 const temperatureFormat = new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-export function homeRoomReadings(measurements, batteryThreshold) {
+export function homeRoomReadings(measurements, issues = []) {
   const points = rows(measurements);
   const temperatures = points.filter(point => point.kind === "temperature");
-  const lowBatteries = points.filter(point => point.kind === "battery" && point.stale === false &&
-    point.observationStatus === "confirmed" && valid(point.value) && valid(batteryThreshold) &&
-    point.value >= 0 && point.value <= batteryThreshold);
+  const batteryIssues = new Set(issues.filter(issue => issue.rule === "battery").map(issue => issue.entity));
+  const lowBatteries = points.filter(point => point.kind === "battery" && batteryIssues.has(String(point.pointId)) &&
+    valid(point.value) && point.stale === false && point.observationStatus === "confirmed");
   const deviceId = point => Number.isInteger(point.deviceId) && point.deviceId > 0 ? point.deviceId : null;
   const batteryByDevice = new Map();
   for (const battery of lowBatteries) {
@@ -57,11 +57,10 @@ const sensorLabels = {
   "Temperature unconfirmed": "Unconfirmed",
 };
 
-export function home(context, variant, presentation = {}) {
+export function home(context, variant, _presentation, assessment) {
   const envelope = source(context, "home");
   const refined = variant === "refined";
-  const threshold = refined && isFresh(envelope) ? presentation.batteryLowPercent : null;
-  const { rooms, unassignedBatteries } = homeRoomReadings(envelope.data?.measurements, threshold);
+  const { rooms, unassignedBatteries } = homeRoomReadings(envelope.data?.measurements, refined && isFresh(envelope) ? assessment?.issues : []);
   const limit = listLimit(rooms, 15, refined ? "more rooms" : "rum över visningsgränsen");
   const grid = el("ul", "ow-home-grid");
   if (limit.visible.length > 6) grid.dataset.dense = "";
@@ -91,7 +90,8 @@ export function home(context, variant, presentation = {}) {
   }
   const acquisition = source(context, "acquisition");
   const smartThings = rows(acquisition.data?.integrations).find(integration => integration.id === "smartThings");
-  const acquisitionLabel = refined && isFresh(acquisition) ? field({
+  const acquisitionLabel = refined && isFresh(acquisition) && assessment?.issues.some(issue =>
+    issue.rule === "acquisition" && issue.entity === "smartThings") ? field({
     partial: "Sensor collection partial", offline: "Sensor collection unavailable",
   }, smartThings?.status) : null;
   return parts("ow-home ow-" + variant, rooms.length ? grid : empty(refined ? "Temperature data unavailable" : "Temperaturdata saknas"),

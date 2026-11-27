@@ -64,6 +64,7 @@ internal sealed class GitHubOperationsSource : IOperationsSource
             throw new InvalidDataException("The configured GitHub credential has an invalid format.");
         }
 
+        if (_rest.RetryAt != null) throw new OperationsDeferredException();
         var discovered = _targets();
         if (_awaitInventory && (_options.Repositories is null || _options.Repositories.Length == 0))
         {
