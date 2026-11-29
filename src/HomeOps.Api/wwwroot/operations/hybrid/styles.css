@@ -139,6 +139,7 @@ ul { margin: 0; padding: 0; list-style: none; }
   font-weight: 650;
   letter-spacing: -.013em;
 }
+.hy-widget-title a { color: inherit; text-underline-offset: .15em; }
 .hy-widget--detail .hy-widget-title { font-size: 1.1rem; }
 .hy-widget-meta {
   align-items: baseline;

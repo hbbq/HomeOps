@@ -19,6 +19,7 @@ internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHt
 
     private readonly OpenAiUsageOptions _options = options.Value.OpenAiUsage;
     private readonly Dictionary<string, DateTimeOffset> _optionalRetry = new(StringComparer.Ordinal);
+    private readonly OpenAiProjectCatalog _catalog = new(clock);
     private DateTimeOffset? _costRetry;
     private (DateOnly Month, decimal? Amount)? _previousMonth;
 
@@ -50,17 +51,19 @@ internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHt
 
         // These sections have their own retry deadlines. A failed usage endpoint does not erase costs.
         // The optional requests are parallel, while this source still permits only one poll at a time.
+        var catalogTask = _catalog.RefreshAsync(client, secret, cancellationToken);
         var usageResults = await Task.WhenAll(UsageKinds.Select(kind =>
             ReadUsageAsync(client, kind, secret, lastSeven, now, cancellationToken)));
-        foreach (var (kind, _, _, next) in usageResults)
+        await catalogTask;
+        foreach (var result in usageResults)
         {
-            if (next is { } deadline)
+            if (result.Next is { } deadline)
             {
-                _optionalRetry[kind] = deadline;
+                _optionalRetry[result.Kind] = deadline;
             }
             else
             {
-                _optionalRetry.Remove(kind);
+                _optionalRetry.Remove(result.Kind);
             }
         }
 
@@ -93,13 +96,16 @@ internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHt
             .ToArray();
 
         var reportedThrough = costs.Count == 0 ? (DateTimeOffset?)null : costs.Values.Max(day => day.Through);
-        var coverage = new OpenAiCostCoverage(costs.ContainsKey(today), Covers(lastSeven), Covers(lastThirty), Covers(month));
+        var coverage = new OpenAiCostCoverage(Covers(today), Covers(lastSeven), Covers(lastThirty), Covers(month));
         var (todayTokens, todayTokensComplete) = TodayTokenTotal(usageResults, today);
         var payload = new OpenAiUsageData(todayAmounts, sevenAmounts, thirtyAmounts, currentMonth, days, projects, models,
             categories, false, "UTC", reportedThrough, coverage,
             usageResults.Where(result => result.Rows is null).Select(result => result.Kind).ToArray())
         {
             MonthProjects = monthProjects,
+            ProjectCatalog = _catalog.Status,
+            IncompleteUsageSections = available.Where(result => !result.Complete).Select(result => result.Kind).ToArray(),
+            ProjectReports = ProjectReports(costs.Values, available, _catalog.Entries, today, month, currentMonth, coverage.MonthToDate),
             TodayTokens = todayTokens,
             TodayTokensComplete = todayTokensComplete,
             MonthCostAlertActive = coverage.MonthToDate && _options.MonthToDateAlertAmount is > 0 &&
@@ -112,7 +118,14 @@ internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHt
             Events: CostAlert(currentMonth, month, coverage.MonthToDate, observed));
 
         bool Covers(DateOnly start) => Enumerable.Range(0, today.DayNumber - start.DayNumber + 1)
-            .All(index => costs.ContainsKey(start.AddDays(index)));
+            .Select(index => start.AddDays(index))
+            .All(date => costs.TryGetValue(date, out var day) && BucketComplete(date, day.Through, now));
+    }
+
+    private static bool BucketComplete(DateOnly date, DateTimeOffset through, DateTimeOffset now)
+    {
+        var midnight = new DateTimeOffset(date.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        return through.ToUnixTimeSeconds() >= Math.Min(midnight.ToUnixTimeSeconds(), now.ToUnixTimeSeconds());
     }
 
     private IReadOnlyList<OperationsEvent> CostAlert(OpenAiMoney[] monthly, DateOnly month, bool complete, DateTimeOffset now)
@@ -142,7 +155,7 @@ internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHt
         var buckets = new Dictionary<DateOnly, CostBucket>();
         try
         {
-            await ReadPagesAsync(client, "costs", "project_id", 31, secret, since, now, ReadBucket, cancellationToken);
+            await ReadPagesAsync(client, "costs", ["project_id"], 31, secret, since, now, ReadBucket, cancellationToken);
         }
         catch (TelemetryRequestException error)
         {
@@ -163,50 +176,51 @@ internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHt
                     throw new InvalidDataException("Incomplete OpenAI cost data.");
                 }
 
-                var id = TelemetryHttp.String(entry, "project_id");
-                var name = id is not null && id.StartsWith("proj_", StringComparison.Ordinal)
-                    ? TelemetryHttp.DisplayName(id, secret)
-                    : null;
-                return new CostLine(name ?? "Utan projekt", currency, cost);
+                return new CostLine(ProjectId(entry, secret), currency, cost);
             }).ToArray();
             buckets.Add(date, new(date, through, lines));
         }
     }
 
-    private async Task<(string Kind, UsageRow[]? Rows, bool HasToday, DateTimeOffset? Next)> ReadUsageAsync(
+    private async Task<UsageResult> ReadUsageAsync(
         HttpClient client, string kind, string secret, DateOnly since, DateTimeOffset now, CancellationToken token)
     {
         if (_optionalRetry.TryGetValue(kind, out var imminent) && imminent > now)
         {
-            return (kind, null, false, imminent);
+            return new(kind, null, false, false, imminent);
         }
 
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
         bounded.CancelAfter(TimeSpan.FromSeconds(12));
         var rows = new List<UsageRow>();
         var today = DateOnly.FromDateTime(now.UtcDateTime);
-        var hasToday = false;
+        var todayComplete = false;
+        var completeDays = 0;
         try
         {
-            await ReadPagesAsync(client, $"usage/{kind}", "model", 7, secret, since, now, ReadBucket, bounded.Token);
-            return (kind, rows.ToArray(), hasToday, null);
+            await ReadPagesAsync(client, $"usage/{kind}", ["project_id", "model"], 7, secret, since, now, ReadBucket, bounded.Token);
+            return new(kind, rows.ToArray(), todayComplete, completeDays == today.DayNumber - since.DayNumber + 1, null);
         }
         catch (TelemetryRequestException error)
         {
-            return (kind, null, false, error.RetryAt);
+            return new(kind, null, false, false, error.RetryAt);
         }
         catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or JsonException or
             InvalidOperationException || error is OperationCanceledException && !token.IsCancellationRequested)
         {
-            return (kind, null, false, now.AddMinutes(5));
+            return new(kind, null, false, false, now.AddMinutes(5));
         }
 
         void ReadBucket(JsonElement bucket, DateOnly date, DateTimeOffset through)
         {
-            hasToday |= date == today;
+            if (BucketComplete(date, through, now))
+            {
+                completeDays++;
+                todayComplete |= date == today;
+            }
             foreach (var row in TelemetryHttp.Array(bucket, "results").EnumerateArray())
             {
-                rows.Add(new(date, TelemetryHttp.DisplayName(TelemetryHttp.String(row, "model"), secret) ?? "Okänd modell",
+                rows.Add(new(date, ProjectId(row, secret), TelemetryHttp.DisplayName(TelemetryHttp.String(row, "model"), secret) ?? "Okänd modell",
                     TelemetryHttp.NonNegativeInteger(row, "num_model_requests"),
                     TelemetryHttp.NonNegativeInteger(row, "input_tokens"),
                     TelemetryHttp.NonNegativeInteger(row, "output_tokens"),
@@ -218,13 +232,14 @@ internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHt
         }
     }
 
-    private async Task ReadPagesAsync(HttpClient client, string path, string groupBy, int limit, string secret,
+    private async Task ReadPagesAsync(HttpClient client, string path, string[] dimensions, int limit, string secret,
         DateOnly since, DateTimeOffset now, Action<JsonElement, DateOnly, DateTimeOffset> readBucket, CancellationToken token)
     {
         var start = new DateTimeOffset(since.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).ToUnixTimeSeconds();
         var end = Math.Max(start + 1, now.ToUnixTimeSeconds());
         var uri = FormattableString.Invariant(
-            $"https://api.openai.com/v1/organization/{path}?start_time={start}&end_time={end}&bucket_width=1d&limit={limit}&group_by={groupBy}");
+            $"https://api.openai.com/v1/organization/{path}?start_time={start}&end_time={end}&bucket_width=1d&limit={limit}") +
+            string.Concat(dimensions.Select(dimension => "&group_by=" + dimension));
         var cursors = new HashSet<string>(StringComparer.Ordinal);
         var dates = new HashSet<DateOnly>();
         var cursor = "";
@@ -285,19 +300,61 @@ internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHt
         days.SelectMany(day => day.Lines)
             .GroupBy(line => line.Project, StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal)
-            .Select(group => new OpenAiCostProject(group.Key, Amounts(group)))
+            .Select(group => new OpenAiCostProject(group.Key ?? "Utan projekt", Amounts(group)))
             .ToArray();
+
+    private static string? ProjectId(JsonElement row, string secret) =>
+        TelemetryHttp.String(row, "project_id") is { } id
+            ? TelemetryHttp.DisplayName(id, secret) ?? "[redacted]"
+            : null;
+
+    private static OpenAiProjectReport[] ProjectReports(IEnumerable<CostBucket> days,
+        UsageResult[] usage,
+        IReadOnlyDictionary<string, OpenAiCatalogEntry> catalog, DateOnly today, DateOnly month,
+        OpenAiMoney[] organizationMonth, bool completeMonth)
+    {
+        var charges = days.SelectMany(day => day.Lines.Select(line => (day.Date, Line: line)))
+            .ToLookup(item => item.Line.Project, StringComparer.Ordinal);
+        var measurements = usage.SelectMany(section => section.Rows!.Select(row => (section.Kind, Row: row)))
+            .ToLookup(item => item.Row.Project, StringComparer.Ordinal);
+        var ids = catalog.Keys.Cast<string?>().Concat(charges.Select(group => group.Key))
+            .Concat(measurements.Select(group => group.Key)).Distinct(StringComparer.Ordinal);
+        var reports = new List<OpenAiProjectReport>();
+        foreach (var id in ids)
+        {
+            var project = id is null ? null : catalog.GetValueOrDefault(id);
+            var lines = charges[id];
+            var rows = measurements[id];
+            if (project?.Kind != "active" && !lines.Any(item => item.Line.Cost != 0) && !rows.Any(item => item.Row.HasActivity))
+                continue;
+
+            OpenAiMoney[] Since(DateOnly start) => Amounts(lines.Where(item => item.Date >= start).Select(item => item.Line));
+            var monthly = Since(month);
+            var shares = organizationMonth.Select(total =>
+            {
+                var amount = monthly.FirstOrDefault(item => item.Currency == total.Currency)?.Amount;
+                if (amount is null && completeMonth) amount = 0;
+                return new OpenAiCostShare(total.Currency, total.Amount == 0 ? null : amount / total.Amount);
+            }).ToArray();
+            var metrics = rows.GroupBy(item => item.Kind)
+                .Select(group => AggregateUsage(group.Key, group.Select(item => item.Row).ToArray())).ToArray();
+            reports.Add(new(id, project?.Name ?? id ?? "Utan projekt", project?.Kind ?? (id is null ? "unattributed" : "unknown"),
+                Since(today), Since(today.AddDays(-6)), monthly, Since(today.AddDays(-29)), shares, metrics));
+        }
+        return reports.OrderBy(report => report.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(report => report.Id, StringComparer.Ordinal).ToArray();
+    }
 
     // Completions and embeddings are the token-reporting endpoints collected by this source.
     // Distinguish an explicitly empty current bucket from one the provider has yet to report.
     private static (long? Tokens, bool Complete) TodayTokenTotal(
-        (string Kind, UsageRow[]? Rows, bool HasToday, DateTimeOffset? Next)[] results, DateOnly today)
+        UsageResult[] results, DateOnly today)
     {
         decimal subtotal = 0;
         var completedEndpoints = 0;
         foreach (var result in results.Where(result => result.Kind is "completions" or "embeddings"))
         {
-            if (!result.HasToday || result.Rows is null)
+            if (result.Rows is null)
                 continue;
 
             var rows = result.Rows.Where(row => row.Date == today).ToArray();
@@ -306,10 +363,10 @@ internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHt
                 continue;
 
             subtotal += rows.Sum(row => (decimal)row.InputTokens!.Value + (includeOutput ? row.OutputTokens!.Value : 0));
-            completedEndpoints++;
+            if (result.TodayComplete) completedEndpoints++;
         }
 
-        if (subtotal > long.MaxValue || completedEndpoints == 0 || completedEndpoints < 2 && subtotal == 0)
+        if (subtotal > long.MaxValue || completedEndpoints < 2 && subtotal == 0)
             return (null, false);
 
         return ((long)subtotal, completedEndpoints == 2);
@@ -338,13 +395,25 @@ internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHt
         return total;
     }
 
-    private sealed record CostLine(string Project, string Currency, decimal Cost);
+    private sealed record UsageResult(string Kind, UsageRow[]? Rows, bool TodayComplete, bool Complete, DateTimeOffset? Next);
+    private sealed record CostLine(string? Project, string Currency, decimal Cost);
     private sealed record CostBucket(DateOnly Date, DateTimeOffset Through, CostLine[] Lines);
-    private sealed record UsageRow(DateOnly Date, string Model, long? Requests, long? InputTokens, long? OutputTokens,
-        long? CachedInputTokens, long? Images, long? Characters, long? Seconds);
+    private sealed record UsageRow(DateOnly Date, string? Project, string Model, long? Requests, long? InputTokens, long? OutputTokens,
+        long? CachedInputTokens, long? Images, long? Characters, long? Seconds)
+    {
+        public bool HasActivity => Requests > 0 || InputTokens > 0 || OutputTokens > 0 || CachedInputTokens > 0 ||
+            Images > 0 || Characters > 0 || Seconds > 0;
+    }
 }
 
-internal sealed record OpenAiMoney(string Currency, decimal Amount);
+internal sealed record OpenAiCostShare(string Currency, decimal? Fraction);
+internal sealed record OpenAiProjectReport(string? Id, string Name, string Kind, OpenAiMoney[] Today,
+    OpenAiMoney[] LastSevenDays, OpenAiMoney[] MonthToDate, OpenAiMoney[] LastThirtyDays, OpenAiCostShare[] MonthShare,
+    OpenAiUsageMetric[] Usage);
+internal sealed record OpenAiMoney(string Currency, decimal Amount)
+{
+    public string AmountExact => Amount.ToString(CultureInfo.InvariantCulture);
+}
 internal sealed record OpenAiCostDay(DateOnly Date, OpenAiMoney[] Amounts, bool Reported);
 internal sealed record OpenAiCostProject(string Name, OpenAiMoney[] Amounts);
 internal sealed record OpenAiCostCoverage(bool Today, bool LastSevenDays, bool LastThirtyDays, bool MonthToDate);
@@ -357,6 +426,9 @@ internal sealed record OpenAiUsageData(OpenAiMoney[] Today, OpenAiMoney[] LastSe
     OpenAiUsageMetric[] Usage, bool CreditsAvailable, string Timezone, DateTimeOffset? CostReportedThrough,
     OpenAiCostCoverage Coverage, string[] MissingSections)
 {
+    public string[] IncompleteUsageSections { get; init; } = [];
+    public OpenAiProjectReport[] ProjectReports { get; init; } = [];
+    public OpenAiCatalogStatus ProjectCatalog { get; init; } = new("unavailable", null);
     public OpenAiCostProject[] MonthProjects { get; init; } = [];
     public long? TodayTokens { get; init; }
     public bool TodayTokensComplete { get; init; }

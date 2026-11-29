@@ -4,6 +4,7 @@ import {
   codexDimension, openAiUsdCosts, openAiUsdProjects, quotaTone, quotaWindowChart,
 } from "../src/HomeOps.Api/wwwroot/operations/overview/widgets-ai.js";
 import { distributionShare, formatDistributionShare, groupDistribution } from "../src/HomeOps.Api/wwwroot/operations/overview/widgets-distribution.js";
+import { displayCost, projectCostView } from "../src/HomeOps.Api/wwwroot/operations/overview/widgets-openai-projects.js";
 import { resolveProfile } from "../src/HomeOps.Api/wwwroot/operations/overview/profile.js";
 import { readFile } from "node:fs/promises";
 
@@ -140,4 +141,43 @@ test("OpenAI project rows retain month scope, active aliases and reported USD on
   assert.equal(view.entries.reduce((sum, row) => sum + row.value, 0), reportedMonth);
   assert.equal(distributionShare(27, reportedMonth), 27 / 137);
   assert.deepEqual(openAiUsdProjects({ projects: data.projects }, reportedMonth, {}).entries, []);
+});
+
+test("project summary preserves currency totals, missing coverage and the full project count at any row limit", () => {
+  const usd = amount => ({ currency: "USD", amount });
+  const eur = amount => ({ currency: "EUR", amount });
+  const data = {
+    days: [{ date: "2026-11-29" }], today: [], lastSevenDays: [eur(-0.000002)], monthToDate: [usd(9), eur(-0.000002)],
+    coverage: { today: true, lastSevenDays: false, monthToDate: true },
+    projectReports: [
+      { id: "x", name: "Active", kind: "active", monthToDate: [usd(9), eur(-0.000002)],
+        monthShare: [{ currency: "USD", fraction: 1 }, { currency: "EUR", fraction: 1 }] },
+      { id: "y", name: "New", kind: "active" },
+      { id: null, name: "Utan projekt", kind: "unattributed" },
+    ],
+  };
+  const whole = projectCostView(data, "2026-11-29", 6);
+  const small = projectCostView(data, "2026-11-29", 2);
+  assert.deepEqual(whole.totals, [{ currency: "USD", amounts: [0, null, 9] },
+    { currency: "EUR", amounts: [0, -0.000002, -0.000002] }]);
+  assert.deepEqual(whole.totals, small.totals);
+  assert.equal(small.moreProjects, 1);
+  assert.equal(small.moreCurrencies, 1);
+  assert.equal(whole.projects.find(row => row.project.id === "y").amounts[0], 0);
+  assert.equal(whole.projects.find(row => row.project.id === "x").share, 1);
+  assert.ok(small.projects.some(row => row.project.kind === "unattributed"));
+  const partialMonth = { ...data, coverage: { ...data.coverage, monthToDate: false } };
+  const partial = projectCostView(partialMonth, "2026-11-29", 6);
+  assert.equal(partial.periods[2].complete, false);
+  assert.equal(partial.projects.find(row => row.project.id === "x").share, 1);
+  assert.equal(partial.projects.find(row => row.project.id === "y").share, null);
+  assert.deepEqual(projectCostView(data, "2026-12-01", 8).totals[0].amounts, [null, null, null]);
+  assert.equal(projectCostView(data, "2026-11-30", 8).projects[0].share, null);
+});
+
+test("compact monetary values preserve signs and small nonzero costs", () => {
+  assert.equal(displayCost(null), "—");
+  assert.equal(displayCost(0), "0");
+  assert.equal(displayCost(0.00126), "0,00126");
+  assert.equal(displayCost(-0.0000000123), "-1.23e-8");
 });

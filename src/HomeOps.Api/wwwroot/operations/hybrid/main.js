@@ -70,6 +70,12 @@ function mountWidget(parent, definition) {
   root.dataset.widgetType = definition.type;
   const meta = el("div", "hy-widget-meta");
   const title = el("h3", "hy-widget-title", spec.title);
+  if (spec.href) {
+    const link = el("a", "", spec.title);
+    link.href = spec.href;
+    link.title = spec.title + " · detaljer";
+    title.replaceChildren(link);
+  }
   const content = el("div", "hy-widget-body");
   root.append(el("header", "hy-widget-header", title, meta), content);
   if (definition.variant === "inline") root.setAttribute("aria-label", spec.title);

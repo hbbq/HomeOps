@@ -1,0 +1,15 @@
+#openai-projects { max-width: 105rem; margin: auto; padding: clamp(1rem, 3vw, 3rem); }
+#openai-projects nav { margin-bottom: 1.5rem; }
+#openai-projects h1 { margin-bottom: .4rem; }
+#openai-projects section { margin-top: 1.75rem; }
+#openai-projects h2 { margin-bottom: .5rem; }
+#openai-projects p { color: var(--muted); line-height: 1.6; }
+#openai-projects .warning { color: var(--warn); }
+.table-wrap { margin-top: .6rem; overflow-x: auto; }
+#openai-projects table { width: 100%; border-collapse: collapse; background: var(--panel); }
+#openai-projects th, #openai-projects td { padding: .65rem .8rem; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+#openai-projects th:first-child, #openai-projects td:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+#openai-projects thead { color: var(--muted); }
+#openai-projects small { display: block; margin-top: .2rem; font-size: .85rem; font-weight: normal; color: var(--muted); }
+#openai-projects .organization { color: var(--teal); }
+#openai-projects .usage th:nth-child(2), #openai-projects .usage td:nth-child(2) { text-align: left; }

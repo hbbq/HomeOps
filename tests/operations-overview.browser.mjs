@@ -100,6 +100,19 @@ try {
       await open(live, id);
       await inspect(id, id === "d" ? "refined-live" : "live");
     }
+    const current = await fetch(live + "/api/operations/overview").then(response => response.json());
+    const reports = current.sources.openAiUsage?.data?.projectReports;
+    if (Array.isArray(reports)) {
+      assert.equal(await page.evaluate("document.querySelector('[data-widget=openai] a').pathname"), "/operations/openai-projects.html");
+      await page.evaluate("document.querySelector('[data-widget=openai] a').click()");
+      await eventually(() => page.evaluate("document.querySelector('#report table tbody tr.organization') !== null"));
+      const names = await page.evaluate(`[...document.querySelectorAll('#report > section:first-child table tbody tr:not(.organization) th')]
+        .map(cell => cell.firstChild.textContent)`);
+      assert.ok(reports.every(project => names.includes(project.name)), "Live project names appear in the details table.");
+      const { data } = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, fromSurface: true });
+      await writeFile(join(artifacts, "openai-projects-live.png"), Buffer.from(data, "base64"));
+      console.log("Verified " + reports.length + " live OpenAI project rows in the details view.");
+    }
   }
   for (const id of ids) {
     await open(origin, id);
@@ -168,6 +181,39 @@ try {
   assert.deepEqual(bqRows.map(row => row.tone), serviceStates.map(row => row.at(-1)));
   assert.equal(new Set(bqRows.map(row => row.color)).size, 5, "Unknown, failure, ready, no probe and stopped use distinct tones.");
   await inspect("d", "bq-states");
+
+  for (const count of [3, 6, 30, 100]) {
+    state = healthy(fixture);
+    const api = state.sources.openAiUsage.data;
+    const costs = count === 30 ? [{ currency: "USD", amount: 21.52 }, { currency: "EUR", amount: -0.000005 }]
+      : [{ currency: "USD", amount: 21.52 }];
+    if (count === 100) {
+      for (const currency of ["EUR", "CHF", "CAD", "AUD", "JPY", "SEK", "NOK", "GBP", "DKK", "KRW", "NZD"]) {
+        costs.push({ currency, amount: -0.0000000235 });
+      }
+    }
+    Object.assign(api, { today: [], lastSevenDays: costs, monthToDate: costs, lastThirtyDays: costs,
+      coverage: { today: true, lastSevenDays: count !== 100, monthToDate: count !== 100, lastThirtyDays: true },
+      projectCatalog: { status: count === 30 ? "stale" : "fresh" },
+      projectReports: Array.from({ length: count }, (_, i) => ({
+        name: count === 100 ? "Ｒ".repeat(100) + i : i === 0 ? "Resident" : i === 1 ? "VideoStudio"
+          : i === 2 ? "Realm" : "QA new project " + i,
+        id: "qa_" + i, kind: "active", today: [], lastSevenDays: i ? [] : costs, monthToDate: i ? [] : costs,
+        monthShare: costs.map(cost => ({ currency: cost.currency, fraction: i ? 0 : 1 })),
+      })),
+    });
+    await open(origin, "d");
+    assert.ok(await contains("openai", "21,52") && await contains("openai", "7 days"));
+    assert.ok(await page.evaluate("document.querySelector('[data-widget=openai] a').pathname === '/operations/openai-projects.html'"));
+    if (count === 3) assert.ok(await contains("openai", "VideoStudio") && await contains("openai", "Realm"));
+    if (count === 30) assert.ok(await contains("openai", "+25 more projects") && await contains("openai", "EUR") &&
+      await contains("openai", "-5.00e-6") && await contains("openai", "Cached names"));
+    if (count === 100) {
+      assert.ok(await contains("openai", "+8 org currencies") && await contains("openai", "Cost coverage incomplete"));
+      assert.ok(await contains("openai", "-2.35e-8") && await contains("openai", "Share *") && await contains("openai", "100%"));
+    }
+    await inspect("d", "openai-" + count + "-projects");
+  }
 
   state = groupedEvents(healthy(fixture));
   state.attention.activity = state.activity;
@@ -656,6 +702,8 @@ function stress(snapshot) {
   codex.projects = Array.from({ length: 12 }, (_, index) =>
     ({ name: long + " " + index, tokens: index === 0 ? 1_560_000_000_000 : 150_000_000_000 }));
   const api = sources.openAiUsage.data;
+  // Exercise retained snapshots that predate catalog-aware project reporting.
+  delete api.projectReports;
   api.monthProjects = Array.from({ length: 10 }, (_, index) => ({
     name: long + " API " + index, amounts: [{ currency: "USD", amount: (10 - index) * 175 }],
   }));

@@ -114,6 +114,8 @@ h1 {
   min-height: 34px;
   margin-bottom: clamp(9px, .85vw, 19px);
 }
+.openai-api h2 a { color: inherit; text-underline-offset: .15em; }
+
 .widget h2 {
   font-size: clamp(1.08rem, 1.26vw, 1.62rem);
   line-height: 1.15;

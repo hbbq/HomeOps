@@ -1,7 +1,7 @@
 const compactAmount = new Intl.NumberFormat("sv-SE", { notation: "compact", maximumFractionDigits: 1 });
 const currencyFormats = new Map();
 
-function telemetryMoney(amounts) {
+function telemetryMoney(amounts, complete) {
   const parts = list(amounts).flatMap(row => {
     if (!known(row?.amount) || !/^[a-z]{3}$/i.test(row.currency ?? "")) return [];
     const code = row.currency.toUpperCase();
@@ -10,9 +10,12 @@ function telemetryMoney(amounts) {
       formatter = new Intl.NumberFormat("sv-SE", { style: "currency", currency: code, currencyDisplay: "code" });
       currencyFormats.set(code, formatter);
     }
+    if (row.amount !== 0 && Math.abs(row.amount) < 10 ** -formatter.resolvedOptions().maximumFractionDigits) {
+      return [row.amount.toLocaleString("sv-SE", { maximumSignificantDigits: 3 }) + " " + code];
+    }
     return [formatter.format(row.amount)];
   });
-  if (!parts.length) return "—";
+  if (!parts.length) return complete === true && Array.isArray(amounts) && !amounts.length ? "0" : "—";
   return parts.length > 2 ? parts.slice(0, 2).join(" · ") + " +" + (parts.length - 2) : parts.join(" · ");
 }
 
@@ -91,15 +94,18 @@ function renderCodexActivity(data) {
 }
 
 function renderOpenAiUsage(data) {
-  show("api-spend-day", telemetryMoney(data?.today));
-  show("api-spend-month", telemetryMoney(data?.monthToDate));
-  show("api-spend-extra", data ? "7 d " + telemetryMoney(data.lastSevenDays) + " · 30 d " + telemetryMoney(data.lastThirtyDays) : "");
+  show("api-spend-day", telemetryMoney(data?.today, data?.coverage?.today));
+  show("api-spend-month", telemetryMoney(data?.monthToDate, data?.coverage?.monthToDate));
+  show("api-spend-extra", data ? "7 d " + telemetryMoney(data.lastSevenDays, data.coverage?.lastSevenDays) + " · 30 d " + telemetryMoney(data.lastThirtyDays, data.coverage?.lastThirtyDays) : "");
   const currencies = [...new Set(list(data?.days).flatMap(row => list(row.amounts).map(value => value?.currency)).filter(Boolean))];
   const currency = currencies.length === 1 ? currencies[0] : null;
   telemetryTrend("api-spend-trend", currency ? data.days : [],
     row => list(row.amounts).find(amount => amount?.currency === currency)?.amount);
   const top = telemetryNames(data?.models, 1, row => row.name + " · " + numeric(row.requests, " anrop", integers));
-  const projects = telemetryNames(data?.projects, 1, row => row.name + " " + telemetryMoney(row.amounts));
+  const projects = Array.isArray(data?.projectReports)
+    ? telemetryNames(data.projectReports.filter(row => list(row.lastThirtyDays).some(value => value.amount !== 0)), 1,
+        row => row.name + " " + telemetryMoney(row.lastThirtyDays))
+    : telemetryNames(data?.projects, 1, row => row.name + " " + telemetryMoney(row.amounts));
   show("api-usage-top", [top, projects].filter(Boolean).join(" · "));
   const parts = ["API-creditsaldo saknar läsgränssnitt"];
   if (data) parts.unshift("Rapporterat · UTC");

@@ -73,6 +73,8 @@ public sealed class ExternalTelemetrySourceTests
         Assert.False(data.Coverage.LastSevenDays);
         Assert.False(data.Days[0].Reported);
         Assert.Equal("images", Assert.Single(data.MissingSections));
+        Assert.Contains("completions", data.IncompleteUsageSections);
+        Assert.DoesNotContain("images", data.IncompleteUsageSections);
         var model = Assert.Single(data.Models);
         Assert.Equal(400, model.InputTokens);
         Assert.Equal(100, model.CachedInputTokens);
@@ -115,7 +117,7 @@ public sealed class ExternalTelemetrySourceTests
         Assert.Equal("proj_current", Assert.Single(data.MonthProjects).Name);
         Assert.Equal(2, data.Projects.Length);
         Assert.True(data.MonthCostAlertActive);
-        Assert.Equal(6, transport.Requests.Count);
+        Assert.Equal(7, transport.Requests.Count);
     }
 
     [Fact]
@@ -163,6 +165,168 @@ public sealed class ExternalTelemetrySourceTests
         await Assert.ThrowsAsync<InvalidDataException>(() => source.ReadAsync(default));
         Assert.Equal(2, transport.Requests.Count);
     }
+
+    [Fact]
+    public async Task ProjectCatalogRefreshPublishesWholePagesAndKeepsLastGoodNamesOnFailure()
+    {
+        var clock = new TestClock(LateNovember);
+        var version = 0;
+        using var transport = new TestTransport(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsolutePath.EndsWith("/projects"))
+            {
+                Assert.Contains("include_archived=true", uri.Query);
+                Assert.Contains("limit=100", uri.Query);
+                if (!uri.Query.Contains("after="))
+                    return CatalogPage([Project("p1", version == 1 ? "Resident" : "Renamed")], "p1");
+                Assert.Contains("after=p1", uri.Query);
+                return version switch
+                {
+                    0 or 2 => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+                    1 => CatalogPage([Project("p2", "Idle")]),
+                    _ => CatalogPage([Project("p2", "Idle"), Project("p3", "Video & Audio")])
+                };
+            }
+            if (uri.AbsolutePath.EndsWith("/costs"))
+                return Page([Bucket(clock.Now.UtcDateTime.Date, Charge("p1", 1 + version))]);
+            if (uri.AbsolutePath.EndsWith("/completions"))
+                return Page([Bucket(clock.Now.UtcDateTime.Date, new { project_id = "p1", model = "m", num_model_requests = version + 1 })]);
+            return Page([]);
+        });
+        var source = new OpenAiUsageSource(Settings(admin: Admin), transport, clock);
+        async Task<OpenAiUsageData> Poll(int revision)
+        {
+            version = revision;
+            clock.Now = LateNovember.AddHours(revision);
+            return Assert.IsType<OpenAiUsageData>((await source.ReadAsync(default)).Data);
+        }
+        var unavailable = await Poll(0);
+        Assert.Equal(new OpenAiCatalogStatus("unavailable", null), unavailable.ProjectCatalog);
+        Assert.Equal("unknown", Assert.Single(unavailable.ProjectReports).Kind);
+
+        var first = await Poll(1);
+        Assert.Equal(new OpenAiCatalogStatus("fresh", clock.Now), first.ProjectCatalog);
+        Assert.Equal(2, first.ProjectReports.Length);
+        Assert.Empty(first.ProjectReports.Single(p => p.Name == "Idle").Today);
+
+        var stale = await Poll(2);
+        Assert.Equal(new OpenAiCatalogStatus("stale", first.ProjectCatalog.LastSuccessAt), stale.ProjectCatalog);
+        var resident = stale.ProjectReports.Single(p => p.Id == "p1");
+        Assert.Equal("Resident", resident.Name);
+        Assert.Equal(3, Assert.Single(resident.Today).Amount);
+        Assert.Equal(3, Assert.Single(resident.Usage).Requests);
+
+        var refreshed = await Poll(3);
+        Assert.Equal(new OpenAiCatalogStatus("fresh", clock.Now), refreshed.ProjectCatalog);
+        Assert.Equal(["Idle", "Renamed", "Video & Audio"], refreshed.ProjectReports.Select(p => p.Name));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ProjectsReconcileAcrossUtcPeriodsAndCurrenciesWithoutConflatingUsageOrAttribution(bool activeDefault, bool billedDefault)
+    {
+        var now = new DateTimeOffset(2026, 12, 3, 14, 0, 0, TimeSpan.Zero);
+        var today = now.UtcDateTime.Date;
+        const decimal tiny = 0.00000000000000000001m;
+        using var transport = new TestTransport(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsolutePath.EndsWith("/projects"))
+                return CatalogPage([Project("p", "Resident"), Project("d", "Default project"),
+                    Project("idle", "Idle"), Project("a", "Archive", "archived"), Project("gone", "Gone", "archived")]);
+            if (uri.AbsolutePath.EndsWith("/costs"))
+                return Page(Enumerable.Range(0, 30).Select(offset => Bucket(today.AddDays(-offset), offset switch
+                {
+                    0 => [Charge("p", tiny, "eur"), Charge(null, 2), Charge("unknown-id", 3),
+                        Charge("offset", -4), Charge("offset", 4), Charge("d", billedDefault ? -1 : 0)],
+                    1 => [Charge("p", 1)],
+                    2 => [Charge("p", 2)],
+                    6 => [Charge("p", 6)],
+                    7 => [Charge("p", 7)],
+                    29 => [Charge("a", -1)],
+                    _ => []
+                })).ToArray());
+            Assert.Contains("group_by=project_id&group_by=model", uri.Query);
+            if (uri.AbsolutePath.EndsWith("/completions"))
+                return Page([Bucket(today,
+                    new { project_id = "p", model = "m", num_model_requests = 2, input_tokens = 4, output_tokens = 3, input_cached_tokens = 2 },
+                    new { project_id = "d", model = "m", num_model_requests = activeDefault ? 1 : 0, input_tokens = 0, output_tokens = 0, input_cached_tokens = 0 },
+                    new { project_id = "p", model = "m2", num_model_requests = 3, input_tokens = 7, output_tokens = 1, input_cached_tokens = 4 })]);
+            object row = uri.AbsolutePath.Split('/')[^1] switch
+            {
+                "images" => new { project_id = "p", model = "m", images = 2, num_model_requests = 1 },
+                "audio_speeches" => new { project_id = "p", model = "m", characters = 40 },
+                "audio_transcriptions" => new { project_id = "p", model = "m", seconds = 3 },
+                "embeddings" => new { project_id = "p", model = "m", input_tokens = 14 },
+                _ => throw new InvalidOperationException()
+            };
+            return Page([Bucket(today, row)]);
+        });
+        var source = new OpenAiUsageSource(Settings(admin: Admin), transport, new TestClock(now));
+        var data = Assert.IsType<OpenAiUsageData>((await source.ReadAsync(default)).Data);
+        Assert.Equal(new OpenAiCostCoverage(true, true, true, true), data.Coverage);
+        Assert.DoesNotContain(data.ProjectReports, p => p.Id == "gone");
+        Assert.Equal(activeDefault || billedDefault, data.ProjectReports.Any(p => p.Kind == "default" && p.Id == "d"));
+        Assert.Equal("unknown", data.ProjectReports.Single(p => p.Id == "unknown-id").Kind);
+        Assert.Equal("unattributed", data.ProjectReports.Single(p => p.Id is null).Kind);
+        Assert.Equal("archived", data.ProjectReports.Single(p => p.Id == "a").Kind);
+        Assert.Equal(0, Assert.Single(data.ProjectReports.Single(p => p.Id == "offset").Today).Amount);
+        var idle = data.ProjectReports.Single(p => p.Id == "idle");
+        Assert.Empty(idle.Usage);
+        Assert.Empty(idle.MonthToDate);
+        var resident = data.ProjectReports.Single(p => p.Id == "p");
+        Assert.Equal("0.00000000000000000001", Assert.Single(resident.Today).AmountExact);
+        Assert.Equal(3, resident.MonthToDate.Single(x => x.Currency == "USD").Amount);
+        Assert.Equal(9, resident.LastSevenDays.Single(x => x.Currency == "USD").Amount);
+        Assert.Equal(16, resident.LastThirtyDays.Single(x => x.Currency == "USD").Amount);
+        Assert.Equal(3m / (billedDefault ? 7m : 8m), resident.MonthShare.Single(x => x.Currency == "USD").Fraction);
+        Assert.Equal(1m, resident.MonthShare.Single(x => x.Currency == "EUR").Fraction);
+        foreach (var amount in data.MonthToDate)
+            Assert.Equal(amount.Amount, data.ProjectReports.SelectMany(p => p.MonthToDate).Where(x => x.Currency == amount.Currency).Sum(x => x.Amount));
+
+        var metrics = resident.Usage.ToDictionary(metric => metric.Kind);
+        Assert.Equal(5, metrics["completions"].Requests);
+        Assert.Equal(11, metrics["completions"].InputTokens);
+        Assert.Equal(4, metrics["completions"].OutputTokens);
+        Assert.Equal(6, metrics["completions"].CachedInputTokens);
+        Assert.Equal(14, metrics["embeddings"].InputTokens);
+        Assert.Equal(2, metrics["images"].Images);
+        Assert.Equal(40, metrics["audio_speeches"].Characters);
+        Assert.Equal(3, metrics["audio_transcriptions"].Seconds);
+        Assert.Equal(29, data.TodayTokens);
+        Assert.Equal(activeDefault ? 6 : 5, data.Usage.Single(metric => metric.Kind == "completions").Requests);
+        Assert.Equal(activeDefault ? 3 : 2, data.Models.Single(m => m.Name == "m" && m.Kind == "completions").Requests);
+        Assert.Equal(3, data.Models.Single(m => m.Name == "m2" && m.Kind == "completions").Requests);
+        Assert.Contains(data.MonthProjects, p => p.Name == "Utan projekt");
+    }
+
+    [Fact]
+    public async Task ShortOrMissingUtcCostBucketsPreserveSubtotalsAndOnlyKnownProjectShares()
+    {
+        var day = LateNovember.UtcDateTime.Date;
+        using var transport = new TestTransport(request => request.RequestUri!.AbsolutePath.EndsWith("/costs")
+            ? Page([new { start_time = new DateTimeOffset(day).ToUnixTimeSeconds(), end_time = new DateTimeOffset(day.AddHours(1)).ToUnixTimeSeconds(),
+                results = new[] { Charge("one", .01m), Charge("two", .03m), Charge("one", .1m, "eur"), Charge("two", -.1m, "eur") } }])
+            : request.RequestUri.AbsolutePath.EndsWith("/projects") ? CatalogPage([Project("idle", "Idle")]) : Page([]));
+        var source = new OpenAiUsageSource(Settings(admin: Admin), transport, new TestClock(LateNovember));
+        var data = Assert.IsType<OpenAiUsageData>((await source.ReadAsync(default)).Data);
+        Assert.Equal(new OpenAiCostCoverage(false, false, false, false), data.Coverage);
+        Assert.Equal(new DateTimeOffset(day.AddHours(1)), data.CostReportedThrough);
+        var report = data.ProjectReports.Single(p => p.Id == "one");
+        Assert.Equal(.01m, report.Today.Single(amount => amount.Currency == "USD").Amount);
+        Assert.Equal(.25m, report.MonthShare.Single(share => share.Currency == "USD").Fraction);
+        Assert.Null(report.MonthShare.Single(share => share.Currency == "EUR").Fraction);
+        Assert.All(data.ProjectReports.Single(p => p.Id == "idle").MonthShare, share => Assert.Null(share.Fraction));
+    }
+
+    private static object Project(string id, string name, string status = "active") => new { id, name, status };
+    private static object Charge(string? project, decimal value, string currency = "usd") =>
+        new { project_id = project, amount = new { value, currency } };
+    private static HttpResponseMessage CatalogPage(object[] data, string? last = null) =>
+        Response(JsonSerializer.Serialize(new { data, has_more = last is not null, last_id = last }));
 
     [Fact]
     public async Task WakaTimeUsesStockholmCalendarAndPreservesMissingActivityAndSecret()

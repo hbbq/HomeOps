@@ -242,3 +242,26 @@
   min-height: 12px;
   grid-template-rows: minmax(4px, 1fr) auto;
 }
+
+.ow-project-costs { gap: 5px; }
+.ow-openai.ow-project-costs .ow-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 4px;
+}
+.ow-project-costs .ow-value { font-size: 19px; }
+.ow-project-costs.ow-half .ow-api-month .ow-value { font-size: 21px; }
+.ow-cost-line { display: flex; align-items: baseline; gap: 2px; }
+.ow-project-costs .ow-cost-unit { font-size: 10px; font-weight: 500; color: var(--ow-muted); margin-left: 2px; }
+.ow-project-costs.ow-multi-currency .ow-metrics .ow-value { font-size: 13px; }
+.ow-api-token-count { float: right; font-weight: 500; }
+.ow-project-costs .ow-chart { --ow-axis: 46px; }
+.ow-project-costs .ow-proj-table { flex: none; width: 100%; }
+.ow-proj-table tbody th { font-weight: 550; }
+.ow-proj-table :is(td, th) { padding: 2px 3px; white-space: nowrap; }
+.ow-proj-table .ow-name { font-size: 12px; }
+.ow-proj-table [data-kind="default"], .ow-proj-table [data-kind="unattributed"], .ow-proj-table [data-kind="unknown"] { color: var(--ow-warn); }
+.ow-proj-table [data-kind="archived"] { color: var(--ow-muted); }
+.ow-project-footer { flex: none; line-height: 1.2; }
+.ow-project-link { font-size: 11px; color: var(--ow-blue); text-underline-offset: 2px; }

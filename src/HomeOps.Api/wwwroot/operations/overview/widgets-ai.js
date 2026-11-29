@@ -1,6 +1,7 @@
 import { el, isFresh, num, source } from "../hybrid/ui.js";
 import { barChart, datesEndingAt, daySeries, lineChart, sameQuotaWindow, windowHistorySeries } from "./widgets-charts.js";
 import { amounts, chartKey, count, dayMs, duration, empty, label, metric, metrics, money, name, notes, notKnown, pair, parts, quality, rows, section, status, stockholmDate, timeFormat, tokenCount, valid } from "./widgets-ui.js";
+import { projectCostsWidget } from "./widgets-openai-projects.js";
 import { distribution, distributionRows, groupDistribution } from "./widgets-distribution.js";
 
 function quotaLabel(window) {
@@ -393,6 +394,7 @@ export function openai(context, variant, presentation = {}) {
   const today = new Date(context.now).toISOString().slice(0, 10);
   const dates = datesEndingAt(today, 30);
   const days = rows(data?.days);
+  if (Array.isArray(data?.projectReports)) return projectCostsWidget(envelope, variant, today);
   if (variant === "half") return refinedOpenAi(envelope, presentation, today, dates, days);
   const currencies = [...new Set([...days.flatMap(day => rows(day.amounts)), ...rows(data?.monthToDate)]
     .map(row => row.currency).filter(code => /^[a-z]{3}$/i.test(code)))];

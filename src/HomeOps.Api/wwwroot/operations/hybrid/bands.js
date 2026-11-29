@@ -238,11 +238,13 @@ function money(values) {
     ? [new Intl.NumberFormat("sv-SE", {
       style: "currency", currency: row.currency, currencyDisplay: "code",
       notation: Math.abs(row.amount) >= 10000 ? "compact" : "standard",
+      ...(row.amount !== 0 && Math.abs(row.amount) < 1 ? { maximumSignificantDigits: 3 } : {}),
     }).format(row.amount)] : []);
 }
 
 function costWindow(label, amounts, complete) {
   const values = money(amounts);
+  if (complete === true && Array.isArray(amounts) && !amounts.length) values.push("0");
   return el("div", "band-cost-window", el("span", "band-key", label),
     el("strong", "band-cost-value", values.length ? values.join(" · ") : emptyValue),
     note(values.length ? (complete === false ? "Delvis rapporterat" : "") : "Belopp ej rapporterat"));
@@ -309,7 +311,7 @@ export const bandWidgets = {
   host: { title: "Lokal infrastruktur", render: host },
   health: { title: "Bekräftad BQ-drift", render: health },
   capacity: { title: "Codex Capacity", cadence: "minute", render: capacity },
-  costs: { title: "OpenAI API Costs", render: costs },
+  costs: { title: "OpenAI API Costs", href: "/operations/openai-projects.html", render: costs },
   wakatime: { title: "WakaTime", render: wakatime },
   activity: { title: "Aktivitetsflöde", cadence: "minute", render: activity },
 };
