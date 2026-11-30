@@ -18,7 +18,7 @@ export function quotaReference(window, observedAt, currentTime) {
   return reset > currentTime && period > 0 && reference >= 0 && reference <= 1 ? 100 * reference : null;
 }
 
-export function quotaWindowChart(window, history, observation, now, verified) {
+export function quotaWindowChart(window, history, observation, now, verified, includeSegments = false) {
   const reset = Date.parse(window.resetsAt);
   const period = valid(window.windowMinutes) ? window.windowMinutes * 60_000 : NaN;
   const observed = Date.parse(observation);
@@ -28,7 +28,7 @@ export function quotaWindowChart(window, history, observation, now, verified) {
   // The app server can report the same reset rounded to neighboring seconds.
   // A timestamp must belong to the intersection, even when these endpoints jitter.
   const tolerance = valid(start) ? Math.min(2_000, period / 100) : 0;
-  const points = windowHistorySeries(history, window.id)
+  const points = windowHistorySeries(history, window.id, includeSegments)
     .filter(point => valid(point.y) && point.y >= 0 && point.y <= 100 && valid(point.reset) &&
       Math.abs(point.reset - reset) <= tolerance && point.x <= now && point.x < Math.min(point.reset, reset) &&
       (!valid(start) || point.x >= Math.max(start, point.reset - period)))
@@ -51,7 +51,7 @@ export function quotaTone(remaining, reference, { capacityLowPercent = 10, capac
   return "neutral";
 }
 
-function quotaMeter(remaining, reference, tone) {
+export function quotaMeter(remaining, reference, tone) {
   const meter = el("div", "ow-quota-meter");
   if (valid(remaining)) {
     const available = el("div", "ow-quota-fill");
@@ -73,7 +73,11 @@ function quotaMeter(remaining, reference, tone) {
 const quotaClock = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", timeStyle: "short" });
 const quotaDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", day: "numeric", month: "short" });
 
-function quotaCountdown(seconds) {
+export function quotaDateFormat(dates) {
+  return dates.length && stockholmDate.format(dates[0]) === stockholmDate.format(dates[1]) ? quotaClock.format : quotaDate.format;
+}
+
+export function quotaCountdown(seconds) {
   const minutes = Math.ceil(seconds / 60);
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
@@ -91,14 +95,12 @@ function quotaWindowRow(window, envelope, context, presentation, dense) {
   const reset = Date.parse(window.resetsAt);
   const remaining = window.remainingPercent;
   const resetText = !valid(reset) ? "—" : reset <= now ? "Pending" : quotaCountdown((reset - now) / 1000);
-  const sameDay = view.dates.length && stockholmDate.format(view.dates[0]) === stockholmDate.format(view.dates[1]);
-  const dateFormat = sameDay ? quotaClock.format : quotaDate.format;
   const chart = view.dates.length ? lineChart([
     { points: view.reference, tone: "ow-quota-pace" },
     { points: view.points, tone: "ow-teal" },
   ], {
     label: quotaLabel(window) + " · remaining capacity and even pace",
-    dates: view.dates, dateFormat, range: view.dates, marker: view.marker,
+    dates: view.dates, dateFormat: quotaDateFormat(view.dates), range: view.dates, marker: view.marker,
     low: 0, high: 100, format: value => value + "%", notice: view.points.length ? null : "No history",
   }) : empty("History unavailable");
   const value = el("strong", "ow-window-left", valid(remaining) ? num(remaining) + "%" : notKnown);

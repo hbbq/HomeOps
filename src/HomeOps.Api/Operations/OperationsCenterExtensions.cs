@@ -26,6 +26,8 @@ internal static class OperationsCenterExtensions
         services.AddSingleton<ICodexAppServer, CodexAppServerClient>();
         services.AddSingleton<IOperationsSource, CodexCapacitySource>();
         services.AddSingleton<IOperationsSource, CodexActivitySource>();
+        services.AddSingleton<IClaudeCapacityClient, ClaudeCapacityClient>();
+        services.AddSingleton<IOperationsSource, ClaudeCapacitySource>();
         services.AddSingleton<IOperationsSource, OpenAiUsageSource>();
         services.AddSingleton<IOperationsSource, WakaTimeSource>();
         services.AddSingleton<OperationsActivity>();
@@ -97,6 +99,14 @@ internal static class OperationsCenterExtensions
             return page.Exists ? Results.File(page.CreateReadStream(), "text/html; charset=utf-8") : Results.NotFound();
         }).ExcludeFromDescription();
 
+        app.MapGet("/api/operations/claude-capacity", (HttpContext context, OperationsCollector collector) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!IsDirectLocalRequest(context))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return collector.ClaudeCapacitySnapshot() is { } snapshot ? Results.Ok(snapshot) : Results.NotFound();
+        }).ExcludeFromDescription();
+
         app.MapGet("/api/operations", (HttpContext context, OperationsCollector collector,
             IOptions<OperationsOptions> options) =>
         {
@@ -111,5 +121,17 @@ internal static class OperationsCenterExtensions
             return Results.Ok(collector.Snapshot());
         }).WithName("GetOperationsCenter").WithTags("Operations Center")
           .WithSummary("Read the cached Operations Center display snapshot");
+    }
+
+    internal static bool IsDirectLocalRequest(HttpContext context)
+    {
+        var address = context.Connection.RemoteIpAddress;
+        if (address is null || !IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address))
+            return false;
+        var host = context.Request.Host.Host.Trim('[', ']');
+        return (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+                IPAddress.TryParse(host, out var hostAddress) && IPAddress.IsLoopback(hostAddress)) &&
+            !context.Request.Headers.Keys.Any(key => key.Equals("Forwarded", StringComparison.OrdinalIgnoreCase) ||
+                key.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase));
     }
 }

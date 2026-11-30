@@ -57,11 +57,11 @@ const sensorLabels = {
   "Temperature unconfirmed": "Unconfirmed",
 };
 
-export function home(context, variant, _presentation, assessment) {
+export function home(context, variant, presentation, assessment) {
   const envelope = source(context, "home");
   const refined = variant === "refined";
   const { rooms, unassignedBatteries } = homeRoomReadings(envelope.data?.measurements, refined && isFresh(envelope) ? assessment?.issues : []);
-  const limit = listLimit(rooms, 15, refined ? "more rooms" : "rum över visningsgränsen");
+  const limit = listLimit(rooms, presentation?.homeRooms ?? 15, refined ? "more rooms" : "rum över visningsgränsen");
   const grid = el("ul", "ow-home-grid");
   if (limit.visible.length > 6) grid.dataset.dense = "";
   if (limit.visible.length > (refined ? 9 : 12)) grid.dataset.many = "";
@@ -161,13 +161,14 @@ function refinedWorkspaceRow(repoName, tree, dense) {
     refinedGitCell(untracked, "ow-untracked", "Untracked unavailable"), aheadCell];
 }
 
-export function workspace(context, variant) {
+export function workspace(context, variant, presentation) {
   const envelope = source(context, "gitLocal");
   const repositories = rows(envelope.data?.repositories).filter(repo => typeof repo.name === "string")
     .toSorted((left, right) => left.name.localeCompare(right.name, "sv-SE"));
   const readings = repositories.map(repo => [repo.name, rows(repo.worktrees).find(tree => tree.kind === "primary")]);
   const refined = variant === "refined";
-  const limit = listLimit(readings, 24, refined ? "more repositories" : "repon över visningsgränsen");
+  const limit = listLimit(readings, presentation?.workspaceRepositories ?? 24,
+    refined ? "more repositories" : "repon över visningsgränsen");
   const dense = readings.length > (refined ? 10 : 12);
   const tables = el("div", "ow-workspace-tables");
   if (dense) tables.dataset.dense = "";

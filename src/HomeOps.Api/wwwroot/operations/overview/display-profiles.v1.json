@@ -274,6 +274,48 @@
       ]
     },
     {
+      "id": "overview-c2",
+      "columns": [390, 482, 482, 518],
+      "rows": [466, 346, 150],
+      "groups": [
+        {
+          "column": 1, "row": 1, "columnSpan": 1, "rowSpan": 2, "axis": "vertical",
+          "widgets": [
+            { "id": "home", "variant": "refined", "weight": 172 },
+            { "id": "workspace", "variant": "refined", "weight": 265 },
+            { "id": "development", "variant": "refined", "weight": 367 }
+          ]
+        },
+        {
+          "column": 2, "row": 1, "columnSpan": 2, "rowSpan": 1, "axis": "vertical",
+          "widgets": [{ "id": "aiCapacity", "variant": "aligned", "weight": 1 }]
+        },
+        {
+          "column": 2, "row": 2, "columnSpan": 1, "rowSpan": 1, "axis": "vertical",
+          "widgets": [{ "id": "openai", "variant": "half", "weight": 1 }]
+        },
+        {
+          "column": 3, "row": 2, "columnSpan": 1, "rowSpan": 1, "axis": "vertical",
+          "widgets": [{ "id": "codex", "variant": "aligned", "weight": 1 }]
+        },
+        {
+          "column": 4, "row": 1, "columnSpan": 1, "rowSpan": 2, "axis": "vertical",
+          "widgets": [
+            { "id": "runtime", "variant": "aligned", "weight": 596 },
+            { "id": "oddmint", "variant": "refined", "weight": 216 }
+          ]
+        },
+        {
+          "column": 1, "row": 3, "columnSpan": 1, "rowSpan": 1, "axis": "vertical",
+          "widgets": [{ "id": "attention", "variant": "refined", "weight": 1 }]
+        },
+        {
+          "column": 2, "row": 3, "columnSpan": 3, "rowSpan": 1, "axis": "vertical",
+          "widgets": [{ "id": "activity", "variant": "aligned", "weight": 1 }]
+        }
+      ]
+    },
+    {
       "id": "overview-d",
       "columns": [
         543,

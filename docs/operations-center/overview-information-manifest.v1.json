@@ -4,6 +4,7 @@
   "profiles": [
     "overview-a",
     "overview-c",
+    "overview-c2",
     "overview-d"
   ],
   "catalog": "../../../investigations/operations-center/phase7/DATA_CATALOG.json",

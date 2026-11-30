@@ -5,6 +5,7 @@ import {
 } from "../src/HomeOps.Api/wwwroot/operations/overview/widgets-ai.js";
 import { distributionShare, formatDistributionShare, groupDistribution } from "../src/HomeOps.Api/wwwroot/operations/overview/widgets-distribution.js";
 import { displayCost, projectCostView } from "../src/HomeOps.Api/wwwroot/operations/overview/widgets-openai-projects.js";
+import { claudeQuotaView } from "../src/HomeOps.Api/wwwroot/operations/overview/widgets-capacity-c2.js";
 import { resolveProfile } from "../src/HomeOps.Api/wwwroot/operations/overview/profile.js";
 import { readFile } from "node:fs/promises";
 
@@ -78,6 +79,42 @@ test("quota fallback shows only reset-matching observations and cannot set a pac
   assert.equal(quotaTone(8, 3), "critical");
   assert.equal(quotaTone(15, 20, { capacityLowPercent: 15 }), "critical");
   assert.equal(quotaTone(null, 4), "unknown");
+});
+
+test("C2 gives each Claude window an independent cycle and preserves observed segments", () => {
+  const fiveHours = 300 * 60_000;
+  const sevenDays = 10080 * 60_000;
+  const weekReset = now + 3 * 86_400_000;
+  const short = { id: "five_hour", status: "active", windowMinutes: 300, resetsAt: iso(reset) };
+  const week = { id: "seven_day", status: "active", windowMinutes: 10080, resetsAt: iso(weekReset) };
+  const samples = [
+    { ...point(now - 30_000, reset + 74, 37, short.id), segment: 3 },
+    { ...point(now - 10_000, weekReset, 29, week.id), segment: 1 },
+    point(now - 1000, reset - fiveHours, 93, short.id),
+    point(now + 1000, weekReset, 55, week.id),
+  ];
+  const shortView = claudeQuotaView(short, samples, iso(now), now);
+  const weekView = claudeQuotaView(week, samples, iso(now), now);
+  assert.deepEqual(shortView.dates, [reset - fiveHours, reset]);
+  assert.deepEqual(weekView.dates, [weekReset - sevenDays, weekReset]);
+  assert.deepEqual(shortView.points.map(row => [row.x, row.y, row.segment]), [[now - 30_000, 63, 3]]);
+  assert.deepEqual(weekView.points.map(row => [row.x, row.y, row.segment]), [[now - 10_000, 71, 1]]);
+  assert.equal(shortView.marker, now);
+  assert.equal(weekView.marker, now);
+});
+
+test("C2 no longer has an active reference after expiry or for an unconfirmed window", () => {
+  const amount = { id: "five_hour", status: "reported", usedPercent: 0, resetsAt: null, windowMinutes: 300 };
+  const history = [{ windowId: amount.id, timestamp: iso(now - 15_000), usedPercent: 0, resetsAt: null, segment: 0 }];
+  const view = claudeQuotaView(amount, history, iso(now), now);
+  assert.equal(view.points.length, 1);
+  assert.equal(view.points[0].y, 100);
+  assert.deepEqual(view.reference, []);
+  assert.equal(view.marker, null);
+  for (const status of ["inactive", "expired", "unavailable"]) {
+    assert.deepEqual(claudeQuotaView({ ...amount, status }, history, iso(now), now),
+      { points: [], reference: [], dates: [], marker: null });
+  }
 });
 
 test("shared Other preserves absolute values and leaves unassigned rows explicit", () => {

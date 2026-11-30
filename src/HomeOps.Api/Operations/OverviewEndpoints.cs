@@ -12,6 +12,7 @@ internal static class OverviewEndpoints
             if ((path.StartsWithSegments("/operations/overview") ||
                  path.StartsWithSegments("/operations/overview-a") ||
                  path.StartsWithSegments("/operations/overview-c") ||
+                 path.StartsWithSegments("/operations/overview-c2") ||
                  path.StartsWithSegments("/operations/overview-d") ||
                  path.StartsWithSegments("/api/operations/overview")) &&
                 (address is null || !IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address)))
@@ -28,6 +29,7 @@ internal static class OverviewEndpoints
         app.MapGet("/operations/overview", Page).ExcludeFromDescription();
         app.MapGet("/operations/overview-a", Page).ExcludeFromDescription();
         app.MapGet("/operations/overview-c", Page).ExcludeFromDescription();
+        app.MapGet("/operations/overview-c2", Page).ExcludeFromDescription();
         app.MapGet("/operations/overview-d", Page).ExcludeFromDescription();
         app.MapGet("/operations/overview/information-manifest.v1.json", () =>
             Results.Bytes(OverviewSelection.Default.ManifestJson, "application/json; charset=utf-8"))

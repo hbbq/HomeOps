@@ -1,0 +1,81 @@
+[data-profile="overview-c2"] .overview-legacy-link {
+  width: fit-content;
+  color: var(--teal);
+  font-size: 12px;
+  text-underline-offset: 2px;
+}
+[data-profile="overview-c2"] .overview-legacy-link:focus-visible { outline-offset: 2px; }
+
+[data-profile="overview-c2"] .ow-home.ow-refined .ow-home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-profile="overview-c2"] .ow-home.ow-refined .ow-home-grid[data-many] { align-content: start; }
+[data-profile="overview-c2"] .ow-home.ow-refined .ow-home-grid > li { grid-template-columns: minmax(0, 1fr) auto minmax(18px, 24%); }
+[data-profile="overview-c2"] .ow-workspace.ow-refined .ow-repo-table :is(td, th) { padding: 1px 2px; }
+[data-profile="overview-c2"] .ow-workspace.ow-refined .ow-repo-table :is(td, th, .ow-name, .ow-status) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-profile="overview-c2"] .ow-workspace.ow-refined .ow-repo-table .ow-status { max-width: 100%; vertical-align: bottom; }
+[data-profile="overview-c2"] .ow-development.ow-refined {
+  height: calc(100% - 10px);
+  grid-template-rows: 92px minmax(0, 1fr);
+}
+[data-profile="overview-c2"] .ow-development.ow-refined .ow-waka-header .ow-value { white-space: nowrap; font-size: 22px; }
+
+[data-profile="overview-c2"] .ow-codex.ow-refined { grid-template-rows: auto minmax(0, 1fr); }
+[data-profile="overview-c2"] .ow-codex.ow-refined :is(.ow-codex-account, .ow-codex-breakdown, .ow-codex-totals > :nth-child(3)) { display: none; }
+[data-profile="overview-c2"] .ow-codex.ow-refined .ow-codex-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-profile="overview-c2"] .ow-codex.ow-refined .ow-codex-charts {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+[data-profile="overview-c2"] .ow-codex.ow-refined .ow-value-pair { font-size: 28px; }
+
+.c2-runtime-grid {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, .84fr) minmax(0, .80fr) minmax(0, 1.10fr);
+  gap: 5px;
+}
+.c2-runtime-section { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 5px 2px; }
+.c2-runtime-section > .panel-title { flex: none; margin-block-start: 0; }
+.c2-runtime-section + .c2-runtime-section { border-top: 1px solid var(--line); }
+.c2-runtime-section .ow-agent.ow-refined { grid-template-rows: auto auto auto; align-content: start; }
+.c2-runtime-section .ow-agent-outcomes .ow-throughput,
+.c2-runtime-section .ow-resident .ow-metrics > :nth-child(2),
+.c2-runtime-section .ow-resident-table :is(th, td):nth-child(6) { display: none; }
+.c2-runtime-section .ow-instance-wake { margin-block-end: 3px; }
+.c2-runtime-section .ow-resident.ow-refined .ow-resident-table :is(th, td) { white-space: nowrap; }
+.c2-runtime-section .ow-resident-table .ow-instance-health { display: flex; min-width: 0; }
+.c2-runtime-section .ow-resident-table .ow-instance-health .ow-status { overflow: hidden; text-overflow: ellipsis; }
+
+[data-profile="overview-c2"] [data-widget="activity"] .activity-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(3, 31px);
+  grid-auto-flow: column;
+  column-gap: 18px;
+}
+[data-profile="overview-c2"] [data-widget="activity"] .activity-list li {
+  grid-template-columns: 7px 88px 69px minmax(104px, .9fr) minmax(0, 1.35fr) auto;
+}
+[data-profile="overview-c2"] [data-widget="activity"] :is(.event-time, .event-text) { font-size: 14px; }
+[data-profile="overview-c2"] [data-widget="activity"] .event-system > .ow-name { display: inline; }
+[data-profile="overview-c2"] [data-widget="attention"][data-variant="refined"] .attention-list li {
+  grid-template-columns: 9px 60px minmax(110px, .85fr) minmax(0, 1.15fr);
+}
+
+@media (max-width: 1400px) {
+  .c2-runtime-grid { height: auto; grid-template-rows: none; }
+  [data-profile="overview-c2"] [data-widget="activity"] .activity-list {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-flow: row;
+  }
+}
+
+@media (max-width: 690px) {
+  [data-profile="overview-c2"] [data-widget="activity"] .activity-list li {
+    grid-template-columns: 7px 55px 49px minmax(60px, .9fr) minmax(0, 1.35fr) auto;
+  }
+}

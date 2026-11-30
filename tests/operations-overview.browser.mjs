@@ -9,6 +9,7 @@ import { setTimeout as wait } from "node:timers/promises";
 
 const [artifacts, live = "http://localhost:54110", mode, snapshotPath, baselineRoot] = process.argv.slice(2);
 const ids = ["a", "c", "d"];
+const claudeEndpoint = "/api/operations/claude-capacity";
 const rendered = `(() => ({
     issues: [...document.querySelectorAll(".attention-list li")].map(row => [row.dataset.episodeId,
       row.querySelector(".event-age").dataset.age]),
@@ -39,6 +40,9 @@ browser.on("error", error => { startError = error; });
 
 let state = fixture;
 let apiRequests = 0;
+let claudeState = null;
+let claudeRequests = 0;
+let claudeStatus = 200;
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
   if (path === "/api/operations/overview") {
@@ -50,11 +54,18 @@ const server = createServer(async (req, res) => {
     respond("application/json", JSON.stringify(payload));
     return;
   }
+  if (path === claudeEndpoint) {
+    claudeRequests++;
+    if (claudeState === null) { res.writeHead(404).end(); return; }
+    if (claudeStatus !== 200) { res.writeHead(claudeStatus).end(); return; }
+    respond("application/json", JSON.stringify(claudeState));
+    return;
+  }
   if (path === "/operations/overview/information-manifest.v1.json") {
     respond("application/json", useBaseline ? baseline.manifest : manifest);
     return;
   }
-  const name = /^\/operations\/overview(?:-[acd])?\/?$/.test(path) ? "overview/display.html" : path.slice("/operations/".length);
+  const name = /^\/operations\/overview(?:-[acd]|-c2)?\/?$/.test(path) ? "overview/display.html" : path.slice("/operations/".length);
   if (!/^(overview|hybrid)\/[a-z.0-9-]+\.(html|js|css|json)$/.test(name)) { res.writeHead(404).end(); return; }
   const types = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json" };
   const content = await readFile(new URL(name, useBaseline ? baseline.root : sourceRoot)).catch(() => undefined);
@@ -96,13 +107,18 @@ try {
     assert.ok(await page.evaluate("document.querySelectorAll('.wallboard .widget').length >= 8 && document.querySelector('#board-updated').dateTime"));
     console.log("Original Operations dashboard received its live snapshot.");
     await compareLiveAliases(live, devtools);
-    for (const id of ids) {
+    for (const id of [...ids, "c2"]) {
       await open(live, id);
       await inspect(id, id === "d" ? "refined-live" : "live");
+    }
+    const liveClaude = await fetch(live + claudeEndpoint);
+    if (liveClaude.status === 404 || liveClaude.ok && !(await liveClaude.json()).source?.data) {
+      await assertClaudeUnavailable();
     }
     const current = await fetch(live + "/api/operations/overview").then(response => response.json());
     const reports = current.sources.openAiUsage?.data?.projectReports;
     if (Array.isArray(reports)) {
+      await open(live, "d");
       assert.equal(await page.evaluate("document.querySelector('[data-widget=openai] a').pathname"), "/operations/openai-projects.html");
       await page.evaluate("document.querySelector('[data-widget=openai] a').click()");
       await eventually(() => page.evaluate("document.querySelector('#report table tbody tr.organization') !== null"));
@@ -140,7 +156,6 @@ try {
   assert.equal(await page.evaluate("document.querySelectorAll('.ow-resident-table tbody tr').length"), 0);
   await assertInventory(state);
   await inspect("d", "verified-normal");
-  await compareFrozenAlias(origin, "verified-normal");
 
   state = healthy(fixture);
   state.attention.complete = false;
@@ -159,7 +174,6 @@ try {
     !/credits/i.test(document.querySelector('[data-widget=openai]').textContent)`));
   assert.ok(await page.evaluate("!document.querySelector('.ow-home-grid > li:first-child .ow-spark svg')"));
   await inspect("d", "limited-coverage");
-  await compareFrozenAlias(origin, "limited-coverage", "/");
 
   state = healthy(fixture);
   const serviceStates = [
@@ -304,7 +318,6 @@ try {
     document.querySelector("[data-widget=codex]").textContent.includes("3,2T")`));
   assert.ok(await page.evaluate("!document.body.textContent.includes('QUANT HIDDEN') && !document.body.textContent.includes('ROUTINE HIDDEN')"));
   await inspect("d", "attention");
-  await compareFrozenAlias(origin, "active");
   const original = await page.evaluate(rendered);
   assert.equal(Number(original.count), state.attention.total);
   assert.equal(original.issues.length, 3);
@@ -367,6 +380,8 @@ try {
     await inspect(id, "missing");
   }
 
+  await verifyC2(origin, stressed);
+
   state = structuredClone(fixture);
   state.sources.smhiWarnings = { ...state.sources.smhiWarnings, status: "ready", freshness: "fresh", data: {
     geographicCoverageComplete: true, retrievedAt: fixture.serverTime, warnings: [
@@ -389,7 +404,7 @@ try {
   await writeFile(join(artifacts, "layout-metrics.json"),
     JSON.stringify({ comparisonSnapshotAt: fixture.serverTime, reports }, null, 2) + "\n");
   assert.ok(reports.every(report => report.width === 1920 && report.height === 1080 && report.overflow.length === 0 &&
-    report.quotaOverlap === 0),
+    report.quotaOverlap === 0 && report.homeOverlap === 0),
     "An Overview view overflows. See layout-metrics.json and the screenshots.");
 } finally {
   if (page) {
@@ -419,22 +434,18 @@ async function openProfile(tab, origin, path, id) {
   await tab.evaluate("document.fonts.ready.then(() => true)");
 }
 
-async function compareFrozenAlias(origin, scenario, suffix = "") {
+async function compareFrozenAlias(origin) {
   const selection = `(() => {
-    const panel = node => ({
-      widget: node.dataset.widget, variant: node.dataset.variant, text: node.textContent,
-      bounds: JSON.stringify(node.getBoundingClientRect()), charts: node.querySelectorAll("svg").length,
-      ages: [...node.querySelectorAll("[data-age]")].map(item => item.dataset.age),
-    });
+    const panel = node => ({ widget: node.dataset.widget, variant: node.dataset.variant,
+      bounds: JSON.stringify(node.getBoundingClientRect()) });
     const header = document.querySelector(".overview-status").cloneNode(true);
     header.querySelector(".clock-value").textContent = "";
     return { profile: document.querySelector("#board").dataset.profile, header: header.textContent,
       panels: [...document.querySelectorAll(".panel")].map(panel) };
   })()`;
   const reference = await page.evaluate(selection);
-  await openProfile(page, origin, "/operations/overview" + suffix, "overview-d");
-  assert.deepEqual(await page.evaluate(selection), reference, "Frozen snapshot differs between routes: " + scenario);
-  await inspect("main", scenario);
+  await openProfile(page, origin, "/operations/overview/", "overview-c2");
+  assert.deepEqual(await page.evaluate(selection), reference, "C2 fixed profile differs between routes.");
 }
 
 async function compareLiveAliases(origin, devtools) {
@@ -457,8 +468,8 @@ async function compareLiveAliases(origin, devtools) {
     await second.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
     await second.send("Page.addScriptToEvaluateOnNewDocument", { source: recordResponse });
     await Promise.all([
-      openProfile(page, origin, "/operations/overview", "overview-d"),
-      openProfile(second, origin, "/operations/overview-d", "overview-d"),
+      openProfile(page, origin, "/operations/overview", "overview-c2"),
+      openProfile(second, origin, "/operations/overview-c2", "overview-c2"),
     ]);
     const current = await page.evaluate(rendered);
     const episodes = await page.evaluate("window.qaEpisodes");
@@ -467,16 +478,205 @@ async function compareLiveAliases(origin, devtools) {
     assert.deepEqual(await second.evaluate(rendered), current);
     await page.send("Page.reload", { ignoreCache: true });
     await eventually(() => page.evaluate(`performance.getEntriesByType("navigation")[0]?.type === "reload" &&
-      document.querySelector('#board[data-profile=overview-d] [data-connection=online]') !== null`));
+      document.querySelector('#board[data-profile=overview-c2] [data-connection=online]') !== null`));
     assert.deepEqual(await page.evaluate(rendered), current);
     assert.deepEqual(await page.evaluate("window.qaEpisodes"), episodes);
     await inspect("main", "live");
-    console.log("Live primary/overview-d tabs and primary reload matched", episodes.length, "server episodes.");
+    console.log("Live primary/overview-c2 tabs and primary reload matched", episodes.length, "server episodes.");
   } finally {
     await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: probe.identifier });
     second.close();
     await fetch(devtools + "/json/close/" + target.id);
   }
+}
+
+function capacityWindows() {
+  return page.evaluate(`Array.from(document.querySelectorAll('[data-widget="aiCapacity"] .c2-window'), node => ({
+    id: node.dataset.capacityWindow, source: node.dataset.source, state: node.dataset.state,
+    percent: node.querySelector('.c2-percentage')?.textContent.trim(),
+    axis: [...node.querySelectorAll('.ow-x-axis .ow-axis-label')].map(label => label.textContent),
+    dots: node.querySelectorAll('.ow-chart-dot.ow-teal').length,
+    paths: [...node.querySelectorAll('.ow-chart-line.ow-teal')].map(line => line.getAttribute('d')),
+    reference: node.querySelector('.ow-chart-line.ow-quota-pace')?.getAttribute('d') ?? null,
+    marker: Boolean(node.querySelector('.ow-chart-now')),
+  }))`);
+}
+
+async function assertClaudeUnavailable() {
+  const rows = await eventually(async () => {
+    const windows = (await capacityWindows())?.filter(row => row.source === "claude");
+    return windows?.length === 2 && windows.every(row => ["disabled", "not-configured", "offline", "unavailable"]
+      .includes(row.state) && !/\d+\s*%/.test(row.percent ?? "")) ? windows : null;
+  });
+  assert.deepEqual(rows.map(row => row.id), ["five_hour", "seven_day"]);
+  for (const row of rows) {
+    assert.doesNotMatch(row.percent ?? "", /\d+\s*%/);
+    assert.deepEqual(row.paths, []);
+    assert.equal(row.dots, 0);
+    assert.equal(row.reference, null);
+    assert.equal(row.marker, false);
+  }
+  assert.ok(await page.evaluate(`!document.querySelector('.c2-claude-credits') ||
+    !/\\d/.test(document.querySelector('.c2-claude-credits').textContent)`));
+}
+
+async function verifyC2(origin, stressed) {
+  state = healthy(fixture);
+  const now = Date.parse(state.serverTime);
+  const iso = time => new Date(time).toISOString();
+  const codexReset = iso(now + 2 * 86_400_000);
+  state.sources.codexCapacity.data.windows = [{ id: "qa-codex", label: "Codex", windowMinutes: 10080,
+    remainingPercent: 68, usedPercent: 32, resetsAt: codexReset }];
+  state.sources.codexCapacity.data.history = [
+    { timestamp: iso(now - 30 * 60000), windowId: "qa-codex", usedPercent: 26, resetsAt: codexReset },
+    { timestamp: iso(now - 15 * 60000), windowId: "qa-codex", usedPercent: 32, resetsAt: codexReset },
+  ];
+
+  claudeState = null;
+  const before = claudeRequests;
+  await openProfile(page, origin, "/operations/overview", "overview-c2");
+  await eventually(() => claudeRequests > before);
+  await assertClaudeUnavailable();
+  assert.equal(await page.evaluate("document.querySelector('.overview-legacy-link').pathname"), "/operations/overview-d");
+  await inspect("c2", "disabled");
+
+  claudeState = claudeFixture(state, "ready");
+  await open(origin, "c2");
+  const ready = await eventually(async () => {
+    const rows = await capacityWindows();
+    return rows?.some(row => row.id === "five_hour" && row.state === "ready") && rows;
+  });
+  assert.deepEqual(ready.map(row => row.id), ["codex", "five_hour", "seven_day"]);
+  const [codex, short, weekly] = ready;
+  assert.match(short.percent, /61\s*%/);
+  assert.match(weekly.percent, /73\s*%/);
+  assert.equal(short.dots, 1, "One observed point cannot become a historical line.");
+  assert.deepEqual(short.paths, []);
+  assert.equal(weekly.paths.length, 1);
+  assert.equal(new Set(ready.map(row => JSON.stringify(row.axis))).size, 3);
+  assert.ok(ready.every(row => row.axis.length === 2 && row.reference && row.marker));
+  assert.ok(await page.evaluate(`(() => {
+    const value = document.querySelector('.c2-claude-credits')?.textContent ?? '';
+    return value.includes('EUR') && /1[,.]23/.test(value) && /12[,.]5/.test(value) &&
+      !document.querySelector('[data-widget="openai"] .c2-claude-credits');
+  })()`), "Claude extra usage stays in AI Capacity with its currency.");
+  await inspect("c2", "synthetic-one-observation");
+  await compareFrozenAlias(origin);
+
+  await page.send("Page.navigate", { url: "about:blank" });
+  await eventually(() => page.evaluate("location.protocol === 'about:'"));
+  const legacyRequests = claudeRequests;
+  await open(origin, "d");
+  assert.equal(claudeRequests, legacyRequests, "Legacy D must not request the Claude endpoint.");
+  const legacy = await page.evaluate(`(() => {
+    const panel = document.querySelector('[data-widget="capacity"]');
+    const bounds = panel.getBoundingClientRect();
+    const graph = panel.querySelector('.ow-window');
+    return { width: bounds.width, height: bounds.height, axis: [...graph.querySelectorAll('.ow-x-axis .ow-axis-label')]
+      .map(label => label.textContent), percent: graph.querySelector('.ow-window-left').textContent.trim(),
+      paths: [...graph.querySelectorAll('.ow-chart-line.ow-teal')].map(line => line.getAttribute('d')),
+      reference: graph.querySelector('.ow-chart-line.ow-quota-pace')?.getAttribute('d') ?? null,
+      marker: Boolean(graph.querySelector('.ow-chart-now')) };
+  })()`);
+  assert.ok(Math.abs(legacy.width - 370.4) < 1 && Math.abs(legacy.height - 312) < 1);
+  for (const key of ["percent", "axis", "paths", "reference", "marker"]) {
+    assert.deepEqual(codex[key], legacy[key], "Codex plot parity: " + key);
+  }
+  assert.ok(await page.evaluate(`!document.querySelector('[data-widget="aiCapacity"], [data-widget="runtime"]')`));
+  await inspect("d", "c2-legacy-parity");
+
+  for (const scenario of ["inactive", "partial", "stale"]) {
+    claudeState = claudeFixture(state, scenario);
+    await open(origin, "c2");
+    const window = await eventually(async () => (await capacityWindows())?.find(row =>
+      row.id === "five_hour" && row.state === scenario));
+    if (scenario === "inactive") {
+      assert.doesNotMatch(window.percent ?? "", /\d+\s*%/);
+      assert.equal(window.dots + window.paths.length, 0);
+      assert.equal(window.reference, null);
+      assert.equal(window.marker, false);
+    } else if (scenario === "partial") {
+      assert.match(window.percent, /61\s*%/);
+      assert.equal(window.dots, 1);
+      assert.deepEqual(window.paths, []);
+      assert.equal(window.reference, null);
+      assert.equal(window.marker, false);
+    } else {
+      assert.match(window.percent, /61\s*%/);
+    }
+    await inspect("c2", "synthetic-" + scenario);
+  }
+
+  claudeStatus = 503;
+  const retained = await eventually(async () => (await capacityWindows())?.find(row =>
+    row.id === "five_hour" && row.state === "offline" && /61\s*%/.test(row.percent)));
+  assert.equal(retained.dots, 1);
+  assert.ok(await contains("aiCapacity", "last known"));
+  assert.ok(await page.evaluate("document.querySelector('[data-connection=online]') !== null"));
+  await inspect("c2", "synthetic-source-disconnected");
+  claudeStatus = 403;
+  await assertClaudeUnavailable();
+  claudeStatus = 200;
+
+  state = inventoryStress(stressed);
+  claudeState = claudeFixture(state, "gap");
+  const runs = state.sources.agentHistory.data.active;
+  runs.push(...runs.slice(0, 2).map((run, index) => ({ ...run, project: "Long additional workload ".repeat(5) + index })));
+  await open(origin, "c2");
+  const gap = await eventually(async () => (await capacityWindows())?.find(row =>
+    row.id === "five_hour" && row.state === "ready" && row.paths.length > 0));
+  assert.equal((gap.paths.join(" ").match(/M/g) ?? []).length, 2, "Gaps have separate line segments.");
+  const limits = await page.evaluate(`(() => {
+    const runtime = document.querySelector('[data-widget="runtime"]');
+    return [runtime.querySelectorAll('.ow-runs li').length, runtime.querySelectorAll('.ow-resident-table tbody tr').length,
+      runtime.querySelectorAll('.ow-services li').length, document.querySelectorAll('.attention-list li').length,
+      document.querySelectorAll('.activity-list li').length, document.querySelectorAll('.ow-repo-table tbody tr').length];
+  })()`);
+  assert.ok(limits[0] > 0 && limits[0] <= 4 && limits[1] > 0 && limits[1] <= 4 && limits[2] > 0 && limits[2] <= 18);
+  assert.equal(limits[3], 3);
+  assert.ok(limits[4] <= 6);
+  assert.ok(limits[5] > 0 && limits[5] <= 16);
+  assert.ok(await contains("workspace", "more repositories") && await contains("runtime", "more instances") &&
+    await contains("home", "more rooms"));
+  assert.ok(await contains("attention", "Limited coverage"));
+  assert.equal(await page.evaluate("document.querySelector('.c2-codex-more')?.pathname"), "/operations/overview-d");
+  await inspect("c2", "synthetic-stress");
+
+  state = missing(fixture);
+  for (const key of ["agentController", "resident", "services"]) {
+    state.sources[key] = { status: "offline", availability: "offline", freshness: "unknown", data: null };
+  }
+  claudeState = null;
+  await open(origin, "c2");
+  await assertClaudeUnavailable();
+  assert.ok(await contains("runtime", "Unknown"));
+  assert.ok(await contains("attention", "Limited coverage"));
+  await inspect("c2", "synthetic-missing");
+}
+
+function claudeFixture(snapshot, scenario) {
+  const minute = 60_000;
+  const now = Date.parse(snapshot.serverTime) - (scenario === "stale" ? 50 * minute : 0);
+  const iso = time => new Date(time).toISOString();
+  const window = (id, label, minutes, used, resetsAt) => ({ id, label, windowMinutes: minutes, usedPercent: used,
+    remainingPercent: 100 - used, resetsAt: iso(resetsAt), status: "active" });
+  const short = window("five_hour", "Five hours", 300, 39, now + 120 * minute);
+  const week = window("seven_day", "Seven days", 10080, 27, now + 4 * 86_400_000);
+  const point = (window, minutes, usedPercent, segment = 0) => ({ windowId: window.id,
+    timestamp: iso(now - minutes * minute), usedPercent, segment, resetsAt: window.resetsAt,
+    nominalStartAt: window.resetsAt === null ? null : iso(Date.parse(window.resetsAt) - window.windowMinutes * minute) });
+  if (scenario === "inactive") Object.assign(short, { usedPercent: null, remainingPercent: null, resetsAt: null, status: "inactive" });
+  if (scenario === "partial") Object.assign(short, { resetsAt: null, status: "reported" });
+  const history = [point(week, 30, 23), point(week, 15, 27)];
+  if (scenario === "gap") history.push(point(short, 70, 21), point(short, 55, 24), point(short, 25, 35, 1), point(short, 10, 39, 1));
+  else if (scenario !== "inactive") history.push(point(short, 15, 39));
+  return { source: {
+    status: scenario === "stale" ? "stale" : "ready",
+    availability: "online", freshness: scenario === "stale" ? "stale" : "fresh", lastObservationAt: iso(now),
+    data: { windows: [short, week], history,
+      extraUsage: { isEnabled: true, usedMinorUnits: 123, limitMinorUnits: 999, utilizationPercent: 12.5, currency: "EUR" },
+      freshnessEvidence: "liveScopedArray" },
+  }, diagnostics: {} };
 }
 
 async function assertEmptyAttention(label, limited) {
@@ -527,16 +727,21 @@ async function assertInventory(snapshot) {
 }
 
 async function inspect(id, scenario) {
+  assert.ok(await page.evaluate(`Array.from(document.querySelectorAll(
+    '[data-profile=overview-c2] [data-widget=activity] .event-system > .ow-name'
+  )).every(label => getComputedStyle(label).display === 'inline')`),
+    'C2 activity project labels should stay on a single line.');
   const metrics = await page.evaluate("(" + (() => {
     const round = value => Math.round(value * 10) / 10;
     const board = document.getElementById("board").getBoundingClientRect();
-    const panels = [...document.querySelectorAll(".panel")].map(panel => {
+    const panels = [...document.querySelectorAll(".panel, .c2-runtime-section")].map(panel => {
       const body = panel.querySelector(".panel-body");
       const inner = body.getBoundingClientRect();
       const rect = panel.getBoundingClientRect();
       const last = Math.max(inner.y, ...Array.from(body.children, child => child.getBoundingClientRect().bottom));
       return {
-        widget: panel.dataset.widget, x: round(rect.x), y: round(rect.y), width: round(rect.width), height: round(rect.height),
+        widget: panel.dataset.widget ?? panel.dataset.runtimeWidget, x: round(rect.x), y: round(rect.y),
+        width: round(rect.width), height: round(rect.height),
         overflowX: Math.max(0, body.scrollWidth - body.clientWidth),
         overflowY: Math.max(0, Math.round(last - inner.bottom), body.scrollHeight - body.clientHeight),
         failed: panel.dataset.failed === "true"
@@ -553,15 +758,39 @@ async function inspect(id, scenario) {
       const contentBottom = Math.max(...Array.from(window.children, child => child.getBoundingClientRect().bottom));
       return contentBottom > Math.min(pane.bottom, footer.top) + 1;
     }).length : 0;
+    const home = document.querySelector('[data-profile="overview-c2"] [data-widget="home"]');
+    const homeGrid = home?.querySelector(".ow-home-grid");
+    const homeFooter = home?.querySelector(".ow-home > .ow-note");
+    const homeLimits = {
+      top: home?.querySelector(".panel-title")?.getBoundingClientRect().bottom,
+      bottom: (homeFooter ?? home?.querySelector(".panel-body"))?.getBoundingClientRect()[homeFooter ? "top" : "bottom"],
+    };
+    const homeOverlap = homeGrid ? [...homeGrid.children].filter(row =>
+      [...row.children].some(child => {
+        const bounds = child.getBoundingClientRect();
+        return bounds.height > 0 && (bounds.top < homeLimits.top - 1 || bounds.bottom > homeLimits.bottom + 1);
+      })).length : 0;
     return { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight,
-      board: [board.width, board.height], header: { width: header.width, height: header.height }, panels, quotaOverlap,
+      board: [board.width, board.height], header: { width: header.width, height: header.height }, panels, quotaOverlap, homeOverlap,
       overflow: panels.filter(panel => panel.overflowX > 1 || panel.overflowY > 1 || panel.failed)
         .map(({ widget, overflowX, overflowY, failed }) => ({ widget, overflowX, overflowY, failed })) };
   }).toString() + ")()");
   reports.push({ id, scenario, ...metrics });
   console.log(JSON.stringify({ id, scenario, width: metrics.width, height: metrics.height,
-    overflow: metrics.overflow, quotaOverlap: metrics.quotaOverlap }));
+    overflow: metrics.overflow, quotaOverlap: metrics.quotaOverlap, homeOverlap: metrics.homeOverlap }));
+  if (id === "c2" && scenario.startsWith("synthetic-")) {
+    await page.evaluate(`(() => {
+      const note = document.createElement('div');
+      note.id = 'qa-fixture-note';
+      note.textContent = 'SYNTHETIC QA · Claude fixtures';
+      Object.assign(note.style, { position: 'fixed', right: '24px', bottom: '5px', zIndex: 1000,
+        padding: '4px 7px', background: '#111d28', color: '#e8bc80', border: '1px solid #263746' });
+      document.body.append(note);
+      return true;
+    })()`);
+  }
   const { data } = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, fromSurface: true });
+  await page.evaluate("document.getElementById('qa-fixture-note')?.remove()");
   await writeFile(join(artifacts, "overview-" + id + "-" + scenario + ".png"), Buffer.from(data, "base64"));
 }
 
@@ -585,7 +814,7 @@ function healthy(snapshot) {
     const tree = repo.worktrees.find(row => row.kind === "primary");
     Object.assign(tree, { status: "clean", conflictedFiles: 0, operation: null, untrackedFiles: 0, ahead: 0 });
   }
-  const gh = src.gitHub.data;
+  const gh = src.gitHub.data ??= { trackedRepositories: 0 };
   gh.availableRepositories = gh.trackedRepositories;
   gh.sevenDayCommits ??= 0;
   src.agentController.data.stages.implementation_error = 0;

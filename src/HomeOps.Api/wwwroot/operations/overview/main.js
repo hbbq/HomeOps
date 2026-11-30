@@ -14,9 +14,9 @@ const boot = document.getElementById("boot");
 const prefix = "/operations/overview/";
 const titles = {
   home: "Home Temperatures", workspace: "Workspace Status", development: "Development Activity",
-  capacity: "Codex Capacity", codex: "Codex Activity", openai: "OpenAI API",
+  capacity: "Codex Capacity", aiCapacity: "AI Capacity", codex: "Codex Activity", openai: "OpenAI API",
   agent: "AgentController", resident: "Resident", oddmint: "Oddmint", bq: "BQ Services",
-  activity: "Activity Feed", attention: "Attention"
+  runtime: "Runtime Operations", activity: "Activity Feed", attention: "Attention"
 };
 const sourceNames = {
   homeOps: "Home", home: "Home", acquisition: "Home", weather: "Home", forecast: "Home", gitLocal: "Workspace", gitHub: "GitHub",
@@ -33,10 +33,17 @@ const dateAndTime = new Intl.DateTimeFormat("sv-SE", {
 const shortEventText = {
   implement_started: "Implementation started", serviceRestarted: "Service restarted",
 };
+const route = location.pathname.split("/").filter(Boolean).at(-1);
+const id = route === "overview" ? "overview-c2" : route;
+const aligned = id === "overview-c2";
+
+function overviewLegacyLink(text) {
+  return Object.assign(el("a", "overview-legacy-link", text), { href: "/operations/overview-d" });
+}
 
 await start().catch(error => {
   boot.replaceChildren(document.createTextNode("Overview kunde inte startas. " + error.message + " "),
-    Object.assign(el("a", "", "Öppna Operations Center"), { href: "/operations" }));
+    aligned ? overviewLegacyLink("Öppna Overview D") : Object.assign(el("a", "", "Öppna Operations Center"), { href: "/operations" }));
 });
 
 async function json(url) {
@@ -50,15 +57,19 @@ async function start() {
     json(prefix + "display-profiles.v1.json"),
     json(prefix + "information-manifest.v1.json")
   ]);
-  const route = location.pathname.split("/").filter(Boolean).at(-1);
-  const id = route === "overview" ? "overview-d" : route;
   if (manifest?.schemaVersion !== 1 || !manifest.profiles?.includes(id) ||
       !Array.isArray(manifest.entries) || !Array.isArray(manifest.events) || !manifest.settings) {
     throw new Error("Ogiltigt informationsmanifest.");
   }
   const profile = resolveProfile(config, id);
-  const refined = id === "overview-d";
-  const presentation = profile.presentation;
+  const refined = id === "overview-d" || aligned;
+  const presentation = aligned
+    ? { ...profile.presentation, wakaTimeProjects: Math.min(4, profile.presentation.wakaTimeProjects),
+        homeRooms: 10, workspaceRepositories: 16, residentInstances: 4 }
+    : profile.presentation;
+  const [{ aiCapacity } = {}, { runtimeOverview } = {}] = aligned ? await Promise.all([
+    import("./widgets-capacity-c2.js"), import("./widgets-runtime-c2.js")
+  ]) : [];
   board.dataset.profile = id;
   board.style.setProperty("--status-height", profile.statusHeight + "px");
   board.style.setProperty("--gap", profile.gap + "px");
@@ -88,38 +99,54 @@ async function start() {
   board.replaceChildren(header, grid);
   board.hidden = false;
   boot.hidden = true;
-  document.title = "Operations Center · Overview " + id.at(-1).toUpperCase();
+  document.title = "Operations Center · Overview " + id.split("-").at(-1).toUpperCase();
 
   const feed = createSnapshotFeed(refresh, fetch, "/api/operations/overview");
+  const capacityEntry = entries.find(entry => entry.id === "aiCapacity");
+  const claudeFeed = aligned ? createClaudeCapacityFeed(() => {
+    renderEntry(capacityEntry, presentationContext(feed.context()));
+  }) : null;
   let timer;
+
+  function presentationContext(context) {
+    return claudeFeed ? { ...context, ...claudeFeed.context() } : context;
+  }
 
   function refresh(context) {
     const assessment = attentionView(context);
-    header.replaceChildren(statusBar(context, assessment, refined));
-    for (const { id: widget, variant, body, panel, heading } of entries) {
-      try {
-        if (widget === "resident") {
-          heading.replaceChildren(titles.resident);
-          const indicator = residentHeading(context, variant);
-          if (indicator) heading.append(indicator);
-        }
-        if (widget === "oddmint" && refined) heading.replaceChildren(titles.oddmint, oddmintHeading(context));
-        if (widget === "attention" && refined) {
-          heading.replaceChildren(titles.attention);
-          if (assessment.issues.length === 0 && !assessment.complete) {
-            heading.append(el("span", "attention-coverage", "Limited coverage"));
-          }
-        }
-        const content = widget === "activity" ? activityList(context, variant, manifest, presentation) :
-          widget === "attention" ? (refined ? refinedAttentionList(context, assessment) : attentionList(context, assessment)) :
-            widgets[widget](context, variant, presentation, assessment);
-        body.replaceChildren(content);
-        delete panel.dataset.failed;
-      } catch (error) {
-        panel.dataset.failed = "true";
-        body.replaceChildren(el("p", "muted", "Visning tillfälligt otillgänglig"));
-        console.error("Overview widget " + widget, error);
+    const status = statusBar(context, assessment, refined);
+    if (aligned) status.querySelector(".status-homeops").append(overviewLegacyLink("Overview D · Full analytics"));
+    header.replaceChildren(status);
+    const display = presentationContext(context);
+    for (const entry of entries) renderEntry(entry, display, assessment);
+  }
+
+  function renderEntry({ id: widget, variant, body, panel, heading }, context, assessment) {
+    try {
+      if (widget === "resident") {
+        heading.replaceChildren(titles.resident);
+        const indicator = residentHeading(context, variant);
+        if (indicator) heading.append(indicator);
       }
+      if (widget === "oddmint" && refined) heading.replaceChildren(titles.oddmint, oddmintHeading(context));
+      if (widget === "attention" && refined) {
+        heading.replaceChildren(titles.attention);
+        if (assessment.issues.length === 0 && !assessment.complete) {
+          heading.append(el("span", "attention-coverage", "Limited coverage"));
+        }
+      }
+      const content = widget === "activity" ? activityList(context, variant, manifest, presentation) :
+        widget === "attention" ? (refined ? refinedAttentionList(context, assessment) : attentionList(context, assessment)) :
+        widget === "aiCapacity" ? aiCapacity(context, presentation) :
+        widget === "runtime" ? runtimeOverview(context, presentation, assessment) :
+          widgets[widget](context, variant === "aligned" ? "refined" : variant, presentation, assessment);
+      body.replaceChildren(content);
+      delete panel.dataset.failed;
+    } catch (error) {
+      panel.dataset.failed = "true";
+      body.replaceChildren(el("p", "muted", "Visning tillfälligt otillgänglig"));
+      if (widget === "aiCapacity") console.error("Overview AI Capacity rendering failed");
+      else console.error("Overview widget " + widget, error);
     }
   }
 
@@ -139,12 +166,53 @@ async function start() {
   refresh(feed.context());
   timer = setInterval(tick, 1000);
   void feed.start();
+  if (claudeFeed) void claudeFeed.start();
   window.addEventListener("pagehide", event => {
     if (!event.persisted) {
       feed.stop();
+      claudeFeed?.stop();
       clearInterval(timer);
     }
   });
+}
+
+function createClaudeCapacityFeed(onChange) {
+  let state = { claudeCapacity: null, claudeConnected: null };
+  let timer;
+  let active;
+  let stopped = false;
+
+  async function poll() {
+    if (stopped || active) return;
+    active = new AbortController();
+    const timeout = setTimeout(() => active.abort(), 8_000);
+    try {
+      const response = await fetch("/api/operations/claude-capacity", { cache: "no-store", signal: active.signal });
+      if ([401, 403, 404].includes(response.status)) state = { claudeCapacity: null, claudeConnected: false };
+      else if (!response.ok) state = { ...state, claudeConnected: false };
+      else {
+        const payload = await response.json();
+        if (!payload?.source || typeof payload.source !== "object" || Array.isArray(payload.source)) {
+          throw new Error("Invalid Claude capacity snapshot");
+        }
+        state = { claudeCapacity: payload, claudeConnected: true };
+      }
+    } catch {
+      state = { ...state, claudeConnected: false };
+    } finally {
+      clearTimeout(timeout);
+      active = undefined;
+    }
+    if (stopped) return;
+    onChange();
+    timer = setTimeout(poll, 10_000);
+  }
+
+  return { context: () => state, start: poll, stop() {
+    stopped = true;
+    clearTimeout(timer);
+    active?.abort();
+  } };
 }
 
 function formatCountdown(seconds) {
@@ -160,8 +228,8 @@ function activityList(context, variant, manifest, presentation) {
   const events = selectActivity(context.snapshot?.attention?.activity ?? context.snapshot?.activity, manifest,
     context.now, weather.status === "ready" ? weather.data : null);
   const groups = groupActivity(events, presentation.activityGroupMinutes);
-  const refined = variant === "refined";
-  const capacity = variant === "compact" ? 5 : 8;
+  const refined = variant === "refined" || variant === "aligned";
+  const capacity = variant === "aligned" ? 6 : variant === "compact" ? 5 : 8;
   const shown = refined ? selectActivityRows(groups, context.now, presentation, capacity) : groups.slice(0, capacity);
   const list = el("ol", "activity-list");
   for (const { event, count } of shown) {

@@ -32,8 +32,8 @@ function svg(tag, attributes) {
 export function linePlot(series, {
   label, range, minimum, maximum, gap = Infinity, contiguous = () => true, height = 50, marker,
 } = {}) {
-  const sorted = series.map(({ points, tone }) => ({
-    points: points.filter(point => valid(point.x)).toSorted((a, b) => a.x - b.x), tone,
+  const sorted = series.map(({ points, tone, contiguous: sameSegment = contiguous }) => ({
+    points: points.filter(point => valid(point.x)).toSorted((a, b) => a.x - b.x), tone, sameSegment,
   }));
   const coordinates = sorted.flatMap(line => line.points).filter(point => valid(point.y));
   if (!coordinates.length) return null;
@@ -49,8 +49,8 @@ export function linePlot(series, {
     viewBox: "0 0 " + width + " " + height, preserveAspectRatio: "none", role: "img", "aria-label": label,
   });
 
-  for (const { points, tone } of sorted) {
-    const connects = (a, b) => valid(a?.y) && valid(b?.y) && b.x - a.x <= gap && contiguous(a, b);
+  for (const { points, tone, sameSegment } of sorted) {
+    const connects = (a, b) => valid(a?.y) && valid(b?.y) && b.x - a.x <= gap && sameSegment(a, b);
     const paths = [];
     let path = "";
     points.forEach((point, index) => {
@@ -155,10 +155,11 @@ export function barChart(series, dates, {
   return figure;
 }
 
-export function windowHistorySeries(history, windowId) {
+export function windowHistorySeries(history, windowId, includeSegments = false) {
   return items(history).filter(point => point?.windowId === windowId).map(point => ({
     x: Date.parse(point.timestamp), y: valid(point.usedPercent) ? 100 - point.usedPercent : null,
     reset: Date.parse(point.resetsAt),
+    ...(includeSegments ? { segment: point.segment } : {}),
   }));
 }
 

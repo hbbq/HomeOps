@@ -14,12 +14,17 @@ const config = await read("../src/HomeOps.Api/wwwroot/operations/overview/displa
 const catalogue = await read("../../investigations/operations-center/phase7/DATA_CATALOG.json");
 const now = Date.parse("2026-11-27T10:00:00Z");
 
-test("all fixed profiles mount exactly the same widget registry", () => {
-  assert.deepEqual(manifest.profiles, ["overview-a", "overview-c", "overview-d"]);
-  const keys = [...Object.keys(widgets), "activity", "attention"].sort();
+test("legacy profiles retain their widget registry and C2 groups AI capacity and runtime", () => {
+  assert.deepEqual([...manifest.profiles].sort(), ["overview-a", "overview-c", "overview-c2", "overview-d"]);
+  const added = ["aiCapacity", "runtime"];
+  const grouped = ["capacity", "agent", "resident", "bq"];
+  const legacy = [...Object.keys(widgets), "activity", "attention"];
+  assert.deepEqual([...legacy].sort(), ["activity", "agent", "attention", "bq", "capacity", "codex", "development",
+    "home", "oddmint", "openai", "resident", "workspace"]);
   for (const id of manifest.profiles) {
     const profile = resolveProfile(config, id);
-    assert.deepEqual(profile.groups.flatMap(group => group.widgets.map(widget => widget.id)).sort(), keys);
+    const expected = id === "overview-c2" ? [...legacy.filter(key => !grouped.includes(key)), ...added] : [...legacy];
+    assert.deepEqual(profile.groups.flatMap(group => group.widgets.map(widget => widget.id)).sort(), expected.sort());
     assert.equal("scenes" in profile, false);
     assert.equal("rotate" in profile, false);
   }

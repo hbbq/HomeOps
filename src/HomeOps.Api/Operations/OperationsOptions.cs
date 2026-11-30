@@ -18,6 +18,8 @@ internal sealed class OperationsOptions
         IntervalSeconds = 120, TimeoutSeconds = 115, StaleAfterSeconds = 600
     };
 
+    public ClaudeCapacityOptions ClaudeCapacity { get; set; } = new();
+
     public OpenAiUsageOptions OpenAiUsage { get; set; } = new()
     {
         IntervalSeconds = 1800, TimeoutSeconds = 60, StaleAfterSeconds = 7200

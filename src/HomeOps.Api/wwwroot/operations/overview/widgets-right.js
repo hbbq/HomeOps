@@ -226,8 +226,8 @@ function residentHealthIndicator(row, compact) {
   return row.problem ? el("span", "ow-instance-health", indicator, status(row.problem, "attention")) : indicator;
 }
 
-function refinedResident(context, envelope, instances, assessment) {
-  const limit = listLimit(instances, 6, "more instances");
+function refinedResident(context, envelope, instances, assessment, maxInstances) {
+  const limit = listLimit(instances, maxInstances, "more instances");
   const issues = rows(assessment?.issues).filter(issue => issue.system === "Resident");
   const fresh = isFresh(envelope);
   const readings = limit.visible.map(instance => residentReading(instance, context, fresh, issues));
@@ -248,12 +248,12 @@ function refinedResident(context, envelope, instances, assessment) {
     el("div", "ow-resident-footer", limit.more, warning));
 }
 
-export function resident(context, variant, _presentation, assessment) {
+export function resident(context, variant, presentation, assessment) {
   const envelope = source(context, "resident");
   const data = envelope.data;
   const instances = rows(data?.instances).filter(instance => instance.enabled === true)
     .toSorted((a, b) => label(a.name).localeCompare(label(b.name), "sv-SE"));
-  if (variant === "refined") return refinedResident(context, envelope, instances, assessment);
+  if (variant === "refined") return refinedResident(context, envelope, instances, assessment, presentation?.residentInstances ?? 6);
   const limit = listLimit(instances, 8, "aktiverade instanser över visningsgränsen");
   const dense = limit.visible.length > 4;
   const splitColumns = limit.visible.length > 5;

@@ -4,8 +4,9 @@ Open **[Operations Center Overview](http://localhost:54110/operations/overview)*
 
 | Display | Use |
 | --- | --- |
-| [Overview](http://localhost:54110/operations/overview) | Recommended fixed overview. Resolves to the same page, profile ID `overview-d`, widgets, CSS and configuration as Overview D. |
-| [Overview D](http://localhost:54110/operations/overview-d) | Explicit link to the selected layout. Existing bookmarks continue to work. |
+| [Overview](http://localhost:54110/operations/overview) | Default fixed 1920 × 1080 wallboard. Uses the `overview-c2` profile. |
+| [Overview C2](http://localhost:54110/operations/overview-c2) | Explicit link to the default wallboard. |
+| [Overview D](http://localhost:54110/operations/overview-d) | Previous layout, with full Codex and development analytics. Existing bookmarks continue to work. |
 | [Overview A](http://localhost:54110/operations/overview-a) | Alternative with three thematic columns and the information selected for A. |
 | [Overview C](http://localhost:54110/operations/overview-c) | Alternative with current state above history and the information selected for C. |
 | [Hybrid](http://localhost:54110/operations/hybrid) | Rotating Development, Quant Lab and Infrastructure scenes with fixed status and overview regions. |
@@ -59,7 +60,7 @@ Run `node --test tests/operations-hybrid.test.mjs` using Node 22 or newer from t
 
 ## Static Overview profiles
 
-Overview and Overview D both use the selected fixed layout. D pairs Codex Capacity and OpenAI API above a full-width Codex Activity panel and places Activity Feed and Attention below the three thematic columns. The three passive 1920 × 1080 layouts share a status row and the same 12 panels.
+The default Overview uses C2 at 1920 × 1080. Its center contains aligned, independent Codex, Claude five-hour and Claude seven-day capacity charts above OpenAI API and compact Codex Activity. Runtime Operations groups AgentController, Resident and BQ Services. Attention sits on the lower left and Activity Feed fills the remainder. The status bar links to Overview D for the previous arrangement and full analytics. D keeps the previous profile and pairs Codex Capacity and OpenAI API above a full-width Codex Activity panel.
 
 [Display profiles](../src/HomeOps.Api/wwwroot/operations/overview/display-profiles.v1.json) define grid tracks, regions, widget placements, weights and variants. [The Overview information manifest](operations-center/overview-information-manifest.v1.json) defines permanent, conditional and reserve data, plus thresholds and an allowlist of event types. The manifest is embedded at build time. The original Operations Center and Hybrid keep their own presentation and information selection.
 
@@ -158,7 +159,7 @@ Use the `Operations` settings section or double-underscore environment variables
 
 | Change | Authoritative file or setting |
 | --- | --- |
-| Overview layout, widget variants, sizes and weights | [Overview display profiles](../src/HomeOps.Api/wwwroot/operations/overview/display-profiles.v1.json), with validation in [profile.js](../src/HomeOps.Api/wwwroot/operations/overview/profile.js). Edit the one `overview-d` entry to affect both D URLs. |
+| Overview layout, widget variants, sizes and weights | [Overview display profiles](../src/HomeOps.Api/wwwroot/operations/overview/display-profiles.v1.json), with validation in [profile.js](../src/HomeOps.Api/wwwroot/operations/overview/profile.js). The `overview-c2` entry serves both default routes. `overview-d` remains independent. |
 | Overview panel content and charts | [Widget registry](../src/HomeOps.Api/wwwroot/operations/overview/widgets.js), `widgets-left.js`, `widgets-ai.js`, `widgets-right.js`, `widgets-charts.js` and their adjacent styles. The [screen controller](../src/HomeOps.Api/wwwroot/operations/overview/main.js) mounts the widgets and renders Activity Feed and Attention. |
 | Permanent, conditional and reserve selection | [Overview information manifest](operations-center/overview-information-manifest.v1.json). Its entries select Attention rules and its events select permitted sources, types, prefixes and projects. HomeOps embeds this file when built. |
 | Attention thresholds and confirmation | The manifest's `settings` holds battery, quota, CPU, RAM, disk, recurrence and grace windows. Internet confirmation uses `Operations:Internet:UnhealthySamples/RecoverySamples`. API cost alerts use `Operations:OpenAiUsage:MonthToDateAlertAmount` and `AlertCurrency`. New predicates belong in [server normalization](../src/HomeOps.Api/Operations/AttentionRules.cs) and the adjacent domain-specific rule files. |
@@ -249,6 +250,18 @@ The four telemetry sources are independent. The wallboard shows signed-in Codex 
 The collector opens a short-lived local Codex App Server connection over stdio. It initializes the connection and uses the documented `account/rateLimits/read`. The same client supports `account/usage/read` for the separate activity source. These are account reads. The client sends no thread, turn, login, entitlement change or reset requests and only closes the child it created. A fresh child's loaded threads describe that child and cannot establish how many sessions are active in other processes. The installed CLI 0.171.0 and desktop 0.157.0 binaries were probed successfully with the read methods under the local user's sign-in.
 
 Capacity windows come from the returned limit buckets and duration/reset fields. The wallboard calculates percent remaining from the used percentage and displays provider reset time and countdown in Stockholm time. Credit or earned-reset fields appear only when the provider supplies them. Those fields belong to signed-in Codex. Scheduled API credit grants are separate. If the live call fails, the most recent valid AgentController quota sample can supply fallback data with its original timestamp. The fallback is labelled and ages independently. The bounded history uses sanitized window samples. Live threshold crossings and resets can produce sparse events after a silent initial sample. [Codex App Server](https://learn.chatgpt.com/docs/app-server) · [AgentController quota collector](../../AgentController/agent_controller/quota.py)
+
+### Claude capacity
+
+Claude Capacity is a separate, disabled-by-default source. Enable `Operations:ClaudeCapacity:Enabled` only after the owner confirms that applicable employer policy permits recurring collection, retention and display. The source runs under the HomeOps process account. It uses that Windows user's existing native Claude Code first-party Team login. `ExecutablePath` can specify an absolute path to the native executable. With no override, HomeOps looks under the process user's `.local/bin`. `ExpectedVersion` defaults to the version tested against the experimental control protocol, `2.1.332`.
+
+The normal interval is 900 seconds and the attempt timeout is 25 seconds. Each poll sends a single promptless `get_usage` control to an unclaimed process. It disables conversation persistence and behavior scans. It verifies the native login and live-response marker, validates bounded output, and publishes only numeric meters, fixed labels and sanitized source health. Failed reads back off. A protocol or version safety fault halts upstream reads until restart. Investigate the cause before restarting an enabled source.
+
+The supported configuration uses native first-party routing. If the HomeOps process has Anthropic, Claude Code execution or HTTP proxy environment overrides, the source stops with `native_environment_override`. It passes only the host settings needed for native execution and leaves company settings enforcement to Claude Code.
+
+The read-only cache is at `/api/operations/claude-capacity`. It requires a direct loopback request with a local host header. Keep it out of reverse-proxy routes. General Operations and Overview snapshots, feeds and attention rules do not expose the Claude values. C2 reads the separate cache and labels each slot's availability. A disabled or missing source supplies no values and no history. When enabled with permission, each history begins at its first accepted observation. The charts use separate reset cycles, preserve interruptions, and label stale values as last known.
+
+While collection is enabled, the separate checkpoint at `App_Data/operations/claude-capacity-v1.json` stores accepted capacity observations for up to 30 days by default. Its projection keeps separate series and continuity segments per window. Invalid and stale readings do not create points. Extra usage is exposed as the last accepted current amount and cap in currency minor units. It is not persisted in the checkpoint. A cleared `HistoryPath` disables checkpoint writes. When changing the approved native sign-in, archive or clear that account's history according to policy before collecting into a new checkpoint.
 
 ### Codex activity
 

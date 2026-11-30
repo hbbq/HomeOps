@@ -5,6 +5,12 @@ export const variants = Object.freeze({
   activity: ["wide", "compact", "refined"], attention: ["compact", "refined"]
 });
 
+const alignedVariants = Object.freeze({
+  home: ["refined"], workspace: ["refined"], development: ["refined"],
+  aiCapacity: ["aligned"], openai: ["half"], codex: ["aligned"],
+  runtime: ["aligned"], oddmint: ["refined"], attention: ["refined"], activity: ["aligned"],
+});
+
 const positive = value => Number.isFinite(value) && value > 0 && value <= 4096;
 const index = value => Number.isInteger(value) && value > 0;
 const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
@@ -42,6 +48,7 @@ export function resolveProfile(config, id) {
   const matches = config.profiles.filter(profile => profile?.id === id);
   if (matches.length !== 1) throw new Error("Displayprofilen saknas eller är duplicerad.");
   const profile = matches[0];
+  const availableVariants = id === "overview-c2" ? alignedVariants : variants;
   if (!["columns", "rows"].every(key => Array.isArray(profile[key]) && profile[key].length
       && profile[key].length <= 24 && profile[key].every(positive)) || !Array.isArray(profile.groups)) {
     throw new Error("Ogiltiga kolumner eller rader.");
@@ -61,12 +68,12 @@ export function resolveProfile(config, id) {
       }
     }
     for (const { id: widgetId, variant, weight } of entries) {
-      if (!Object.hasOwn(variants, widgetId) || !variants[widgetId].includes(variant)
+      if (!Object.hasOwn(availableVariants, widgetId) || !availableVariants[widgetId].includes(variant)
           || !positive(weight) || widgets.has(widgetId)) throw new Error("Ogiltig widgetplacering.");
       widgets.add(widgetId);
     }
   }
-  if (widgets.size !== Object.keys(variants).length || placements.size !== profile.columns.length * profile.rows.length) {
+  if (widgets.size !== Object.keys(availableVariants).length || placements.size !== profile.columns.length * profile.rows.length) {
     throw new Error("Profilen saknar en layoutregion eller widget.");
   }
   return { ...profile, statusHeight: config.statusHeight, gap: config.gap, padding: config.padding,

@@ -16,12 +16,30 @@ internal sealed class OperationsCollector(
 
     internal OperationsSnapshot OverviewSnapshot() => Snapshot(true);
 
+    internal ClaudeCapacitySnapshot? ClaudeCapacitySnapshot()
+    {
+        lock (_publishGate)
+        {
+            if (_byKey.GetValueOrDefault(ClaudeCapacitySource.SourceKey) is not ClaudeCapacitySource source)
+                return null;
+            var now = clock.GetUtcNow();
+            var envelope = Envelope(source, now, overview: true);
+            if (envelope.Data is ClaudeCapacityData data)
+            {
+                var cutoff = now.AddDays(-source.RetentionDays);
+                envelope = envelope with { Data = data with { History = data.History.Where(point => point.Timestamp >= cutoff).ToArray() } };
+            }
+            return new(envelope, source.Diagnostics);
+        }
+    }
+
     private OperationsSnapshot Snapshot(bool overview)
     {
         lock (_publishGate)
         {
             var now = clock.GetUtcNow();
-            var entries = _sources.ToDictionary(source => source.Key, source => Envelope(source, now, overview));
+            var entries = _sources.Where(source => source.Key != ClaudeCapacitySource.SourceKey)
+                .ToDictionary(source => source.Key, source => Envelope(source, now, overview));
             var events = (overview ? activity?.LatestOverview(now) : activity?.Latest(now)) ?? [];
             var projection = overview ? attention?.Project(now, OverviewSelection.Default.IncludesRule) : null;
             if (projection is not null)
@@ -170,6 +188,7 @@ internal sealed class OperationsCollector(
         lock (_publishGate)
         {
             _readings[source.Key] = next;
+            if (source.Key == ClaudeCapacitySource.SourceKey) return;
             activity?.Observe(source.Key, next.Availability, now, events, healthSignals, decisions, attention is not null);
             if (attention is null) return;
 
