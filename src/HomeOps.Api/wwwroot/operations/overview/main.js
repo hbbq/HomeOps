@@ -11,6 +11,7 @@ import { residentHeading, widgets } from "./widgets.js";
 
 const board = document.getElementById("board");
 const boot = document.getElementById("boot");
+const physicalDisplay = document.documentElement.hasAttribute("data-physical-display");
 const prefix = "/operations/overview/";
 const titles = {
   home: "Home Temperatures", workspace: "Workspace Status", development: "Development Activity",
@@ -42,6 +43,10 @@ function overviewLegacyLink(text) {
 }
 
 await start().catch(error => {
+  if (physicalDisplay) {
+    boot.textContent = "Overview kunde inte startas.";
+    return;
+  }
   boot.replaceChildren(document.createTextNode("Overview kunde inte startas. " + error.message + " "),
     aligned ? overviewLegacyLink("Öppna Overview D") : Object.assign(el("a", "", "Öppna Operations Center"), { href: "/operations" }));
 });
@@ -119,6 +124,7 @@ async function start() {
     header.replaceChildren(status);
     const display = presentationContext(context);
     for (const entry of entries) renderEntry(entry, display, assessment);
+    if (physicalDisplay && context.connected === true) board.dataset.displayFeedReady = "true";
   }
 
   function renderEntry({ id: widget, variant, body, panel, heading }, context, assessment) {

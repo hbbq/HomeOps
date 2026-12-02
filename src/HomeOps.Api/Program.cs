@@ -2,6 +2,7 @@ using HomeOps.Api;
 using HomeOps.Api.Acquisition;
 using HomeOps.Api.Data;
 using HomeOps.Api.Displays;
+using HomeOps.Api.Displays.Physical;
 using HomeOps.Api.Endpoints;
 using HomeOps.Api.Forecast;
 using HomeOps.Api.Operations;
@@ -11,6 +12,12 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 var operationsEnabled = builder.Configuration.GetValue("Operations:Enabled", true);
+if (operationsEnabled)
+{
+    var displayConfiguration = DisplayManagementConfiguration.Load(builder.Configuration);
+    builder.Configuration.AddInMemoryCollection(displayConfiguration.StartupOverrides);
+    builder.Services.AddSingleton(displayConfiguration);
+}
 
 var connectionString = builder.Configuration.GetConnectionString("HomeOps");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -99,7 +106,8 @@ if (builder.Configuration.GetValue("SmartThings:Enabled", false))
         var baseUrl = options.BaseUrl.EndsWith('/') ? options.BaseUrl : $"{options.BaseUrl}/";
         client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
         client.Timeout = TimeSpan.FromSeconds(Math.Max(1, options.TimeoutSeconds));
-    }).AddHttpMessageHandler<SmartThingsAuthenticationHandler>();
+    }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+      .AddHttpMessageHandler<SmartThingsAuthenticationHandler>();
     builder.Services.AddSingleton<IMeasurementSource, SmartThingsMeasurementSource>();
 }
 
@@ -138,9 +146,18 @@ if (builder.Configuration.GetValue("SmhiWeather:Enabled", false))
 
 builder.Services.AddSystemTimeProvider();
 builder.Services.AddSingleton<AcquisitionHealthMonitor>();
+builder.Services.AddSingleton<SmartThingsMotionMonitor>();
 if (operationsEnabled)
 {
     builder.Services.AddOperationsCenter(builder.Configuration);
+    builder.Services.AddSingleton<DisplayDeliveryHealth>();
+    builder.Services.AddSingleton<DisplayOperationalHistory>();
+    builder.Services.AddSingleton<PhysicalDisplayGateway>();
+    builder.Services.AddHostedService(services => services.GetRequiredService<PhysicalDisplayGateway>());
+    builder.Services.AddSingleton<PhysicalDisplayControllerService>();
+    builder.Services.AddHostedService(services => services.GetRequiredService<PhysicalDisplayControllerService>());
+    builder.Services.AddSingleton<DisplayPresenceService>();
+    builder.Services.AddHostedService(services => services.GetRequiredService<DisplayPresenceService>());
 }
 builder.Services.AddSingleton<MotionHoldScheduleSignal>();
 builder.Services.AddSingleton<MeasurementPersistenceService>();
@@ -187,6 +204,8 @@ if (operationsEnabled)
 {
     app.MapOperationsCenter();
     app.MapOperationsOverview();
+    app.MapPhysicalDisplay();
+    app.MapPhysicalDisplayManagement();
 }
 if (builder.Configuration.GetValue("SmhiForecast:Enabled", false))
 {

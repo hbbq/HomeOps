@@ -1,0 +1,328 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using HomeOps.Api.Displays.Physical;
+using HomeOps.Api.Operations;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace HomeOps.Api.Tests;
+
+public sealed class PhysicalDisplayDeliveryTests
+{
+    private static readonly IPAddress ListenAddress = IPAddress.Parse("192.168.10.2");
+    private static readonly IPAddress ReceiverAddress = IPAddress.Parse("192.168.10.3");
+    private const string Host = "192.168.10.2:54119";
+    private const string Origin = "http://" + Host;
+    private const string Heartbeat = """
+        {"documentId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sequence":1,"viewportWidth":1920,
+        "viewportHeight":1080,"documentHeight":1080,"panels":10,"failedWidgets":0}
+        """;
+
+    [Fact]
+    public void DeliveryRequiresExplicitPrivateAddressesAndOptIn()
+    {
+        Assert.False(new PhysicalDisplayOptions().Enabled);
+        var settings = new PhysicalDisplayOptions
+        {
+            ListenAddress = ListenAddress.ToString(),
+            ReceiverAddress = ReceiverAddress.ToString(),
+            Port = 54119,
+            Profile = "overview-c2"
+        };
+        Assert.NotNull(settings.Network());
+        Assert.NotNull(PhysicalDisplayProfile.Find(settings.Profile));
+        Assert.Null(PhysicalDisplayProfile.Find("overview-d"));
+        foreach (var address in new[] { "0.0.0.0", "127.0.0.1", "::", "::ffff:192.168.10.3", "192.168.10.2", "8.8.8.8" })
+        {
+            settings.ReceiverAddress = address;
+            Assert.Null(settings.Network());
+        }
+    }
+
+    [Theory]
+    [InlineData(null, "disabled")]
+    [InlineData("invalid-bool", "invalid-configuration")]
+    [InlineData("true", "startup-failed")]
+    public async Task DisabledOrUnusableListenerLeavesHomeOpsHostRunning(string? enabled, string expectedState)
+    {
+        var clock = new Clock();
+        var health = new DisplayDeliveryHealth(clock);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["PhysicalDisplay:Enabled"] = enabled,
+            ["PhysicalDisplay:ListenAddress"] = ListenAddress.ToString(),
+            ["PhysicalDisplay:ReceiverAddress"] = ReceiverAddress.ToString(),
+            ["PhysicalDisplay:Port"] = "54119",
+            ["PhysicalDisplay:Profile"] = "overview-c2"
+        }).Build();
+
+        var gateway = new PhysicalDisplayGateway(config, new EmptyWebEnvironment(),
+            new([], clock, NullLogger<OperationsCollector>.Instance), health, NullLogger<PhysicalDisplayGateway>.Instance);
+        await gateway.StartAsync(CancellationToken.None);
+        Assert.Equal(expectedState, health.Snapshot().Listener);
+        await gateway.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AllowedRoutesServeFittedBoardAndFreshReducedFeed()
+    {
+        var fixture = new Fixture();
+        var wrapper = await fixture.Request("/display");
+        Assert.Equal(200, wrapper.Response.StatusCode);
+        Assert.Contains("src=\"/operations/overview-c2\"", Body(wrapper));
+        Assert.Contains("frame-src 'self'", wrapper.Response.Headers.ContentSecurityPolicy.ToString());
+        Assert.Equal("no-store", wrapper.Response.Headers.CacheControl.ToString());
+
+        var page = Body(await fixture.Request("/operations/overview-c2"));
+        Assert.Contains("/operations/physical-display/compat.css", page);
+        Assert.True(page.IndexOf("compat.js", StringComparison.Ordinal) < page.IndexOf("type=\"module\"", StringComparison.Ordinal));
+        Assert.True(page.IndexOf("heartbeat.js", StringComparison.Ordinal) < page.IndexOf("type=\"module\"", StringComparison.Ordinal));
+
+        var response = await fixture.Request("/api/operations/overview");
+        Assert.Equal(200, response.Response.StatusCode);
+        using var json = JsonDocument.Parse(Body(response));
+        Assert.True(json.RootElement.TryGetProperty("sources", out _));
+        Assert.Equal("fresh", fixture.Health.Snapshot().OverviewFeed.State);
+        Assert.Equal("waiting", fixture.Health.Snapshot().ClaudeFeed.State);
+
+        Assert.Equal(503, (await fixture.Request("/api/operations/claude-capacity")).Response.StatusCode);
+        Assert.Equal("unavailable", fixture.Health.Snapshot().ClaudeFeed.State);
+        Assert.Equal("fresh", fixture.Health.Snapshot().OverviewFeed.State);
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/health")]
+    [InlineData("/swagger/index.html")]
+    [InlineData("/api/operations")]
+    [InlineData("/api/operations/physical-display")]
+    [InlineData("/api/operations/physical-display/restart")]
+    [InlineData("/api/operations/physical-displays")]
+    [InlineData("/api/operations/physical-displays/default/configuration")]
+    [InlineData("/admin/displays/")]
+    [InlineData("/admin/displays/app.js")]
+    [InlineData("/admin/smartthings/authorize")]
+    [InlineData("/operations/overview-d")]
+    [InlineData("/operations/overview/display.html")]
+    [InlineData("/operations/physical-display/index.html")]
+    [InlineData("/operations/hybrid/main.js")]
+    [InlineData("/display?profile=overview-d")]
+    [InlineData("/%64isplay")]
+    [InlineData("/a/../display")]
+    [InlineData("//display")]
+    [InlineData("http://" + Host + "/display")]
+    public async Task ExactWireTargetAllowlistRejectsUnlistedAndNormalizedPaths(string path)
+    {
+        var fixture = new Fixture();
+        Assert.Equal(404, (await fixture.Request(path)).Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task MethodHostSocketPeerAndForwardingAreCheckedBeforeServing()
+    {
+        var fixture = new Fixture();
+        Assert.Equal(405, (await fixture.Request("/display", method: "POST")).Response.StatusCode);
+        Assert.Equal(405, (await fixture.Request("/display", method: "HEAD")).Response.StatusCode);
+        Assert.Equal(403, (await fixture.Request("/display", host: "localhost:54119")).Response.StatusCode);
+        Assert.Equal(403, (await fixture.Request("/display", peer: ListenAddress)).Response.StatusCode);
+        Assert.Equal(403, (await fixture.Request("/display", forwarded: true)).Response.StatusCode);
+        Assert.Equal(400, (await fixture.Request("/api/operations/overview", body: "unexpected")).Response.StatusCode);
+        Assert.Equal("waiting", fixture.Health.Snapshot().OverviewFeed.State);
+    }
+
+    [Fact]
+    public void ControllerCommandsRequireDirectLoopbackAndAnExplicitSameOriginHeader()
+    {
+        var request = new DefaultHttpContext();
+        request.Connection.RemoteIpAddress = IPAddress.Loopback;
+        request.Request.Scheme = "http";
+        request.Request.Host = new("localhost:54110");
+
+        Assert.False(PhysicalDisplayEndpoints.IsLocalControlRequest(request));
+        request.Request.Headers["X-HomeOps-Display-Control"] = "1";
+        Assert.True(PhysicalDisplayEndpoints.IsLocalControlRequest(request));
+        request.Request.Headers.Origin = "https://foreign.example";
+        Assert.False(PhysicalDisplayEndpoints.IsLocalControlRequest(request));
+        request.Request.Headers.Origin = "http://localhost:54110";
+        Assert.True(PhysicalDisplayEndpoints.IsLocalControlRequest(request));
+        request.Request.Headers["Forwarded"] = "for=127.0.0.1";
+        Assert.False(PhysicalDisplayEndpoints.IsLocalControlRequest(request));
+        request.Request.Headers.Remove("Forwarded");
+        request.Connection.RemoteIpAddress = ReceiverAddress;
+        Assert.False(PhysicalDisplayEndpoints.IsLocalControlRequest(request));
+    }
+
+    [Fact]
+    public void ConfigurationWritesRequireBoundedJsonAndSameOriginLoopback()
+    {
+        var context = new DefaultHttpContext();
+        var request = context.Request;
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        request.Scheme = "http";
+        request.Host = new("localhost:54110");
+        request.Headers["X-HomeOps-Display-Control"] = "1";
+        request.ContentLength = 100;
+        request.ContentType = "application/json";
+        Assert.True(PhysicalDisplayManagementEndpoints.IsConfigurationRequest(context));
+        Assert.False(PhysicalDisplayEndpoints.IsLocalControlRequest(context));
+
+        request.ContentType = "text/plain";
+        Assert.False(PhysicalDisplayManagementEndpoints.IsConfigurationRequest(context));
+        request.ContentType = "application/json";
+        request.ContentLength = 4097;
+        Assert.False(PhysicalDisplayManagementEndpoints.IsConfigurationRequest(context));
+        request.ContentLength = 100;
+        request.Headers.Origin = "http://192.168.10.2:54110";
+        Assert.False(PhysicalDisplayManagementEndpoints.IsConfigurationRequest(context));
+        request.Headers.Origin = "http://localhost:54110";
+        request.Headers["X-Forwarded-Host"] = "localhost";
+        Assert.False(PhysicalDisplayManagementEndpoints.IsConfigurationRequest(context));
+    }
+
+    [Fact]
+    public async Task RenderTicketIsOptionalButMustBeAnOpaqueLowercaseId()
+    {
+        var fixture = new Fixture();
+        var ticket = new string('c', 32);
+        var tagged = Heartbeat.Replace("\"failedWidgets\":0", $"\"failedWidgets\":0,\"launchId\":\"{ticket}\"");
+        Assert.Equal(400, (await fixture.Report(tagged.Replace(ticket, "wrong"))).Response.StatusCode);
+        Assert.Equal(204, (await fixture.Report(tagged)).Response.StatusCode);
+        Assert.Equal(ticket, fixture.Health.Snapshot().Render.Report?.LaunchId);
+    }
+
+    [Fact]
+    public async Task OnlyValidNewSameOriginReportsUpdateRenderHealth()
+    {
+        var fixture = new Fixture();
+        Assert.Equal(405, (await fixture.Request("/render-heartbeat")).Response.StatusCode);
+        Assert.Equal(403, (await fixture.Report(Heartbeat, "http://different.local")).Response.StatusCode);
+        Assert.Equal(415, (await fixture.Report(Heartbeat, contentType: "text/plain")).Response.StatusCode);
+        Assert.Equal(400, (await fixture.Report(new string(' ', 513))).Response.StatusCode);
+        Assert.Equal(400, (await fixture.Report(Heartbeat.Replace("\"failedWidgets\":0", "\"extra\":0"))).Response.StatusCode);
+        Assert.Equal(400, (await fixture.Report(Heartbeat.Replace(",\"failedWidgets\":0", ""))).Response.StatusCode);
+        Assert.Equal(400, (await fixture.Report(Heartbeat.Replace("\"sequence\":1", "\"sequence\":\"1\""))).Response.StatusCode);
+        Assert.Equal(400, (await fixture.Report(Heartbeat.Replace("\"panels\":10", "\"panels\":0"))).Response.StatusCode);
+        Assert.Equal(400, (await fixture.Report(Heartbeat.Replace("\"sequence\":1", "\"sequence\":1,\"sequence\":2"))).Response.StatusCode);
+        Assert.Equal("waiting", fixture.Health.Snapshot().Render.State);
+
+        Assert.Equal(204, (await fixture.Report(Heartbeat)).Response.StatusCode);
+        var initial = fixture.Health.Snapshot().Render.LastRenderAt;
+        Assert.Equal("fresh", fixture.Health.Snapshot().Render.State);
+        fixture.Clock.Advance(1);
+        Assert.Equal(409, (await fixture.Report(Heartbeat)).Response.StatusCode);
+        Assert.Equal(initial, fixture.Health.Snapshot().Render.LastRenderAt);
+
+        var newer = Heartbeat.Replace(new string('a', 32), new string('b', 32))
+            .Replace("\"documentHeight\":1080", "\"documentHeight\":1200");
+        Assert.Equal(204, (await fixture.Report(newer)).Response.StatusCode);
+        Assert.Equal("degraded", fixture.Health.Snapshot().Render.State);
+        Assert.Equal(409, (await fixture.Report(Heartbeat.Replace("\"sequence\":1", "\"sequence\":2"))).Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RenderAndEachFeedAgeIndependentlyAndKeepLastKnownEvidence()
+    {
+        var fixture = new Fixture();
+        await fixture.Report(Heartbeat);
+        await fixture.Request("/api/operations/overview");
+        fixture.Health.ObserveFeed(DisplayFeedKind.Claude, new([], fixture.Clock.GetUtcNow().AddDays(-1), "stale"));
+        fixture.Clock.Advance(21);
+        await fixture.Request("/api/operations/overview");
+        var status = fixture.Health.Snapshot();
+        Assert.Equal("stale", status.Render.State);
+        Assert.Equal("fresh", status.OverviewFeed.State);
+        Assert.Equal("fresh", status.ClaudeFeed.State);
+        Assert.Equal("stale", status.ClaudeFeed.SourceStatus);
+
+        fixture.Clock.Advance(15);
+        status = fixture.Health.Snapshot();
+        Assert.Equal("fresh", status.OverviewFeed.State);
+        Assert.Equal("stale", status.ClaudeFeed.State);
+        Assert.NotNull(status.ClaudeFeed.LastSuccessAt);
+        Assert.NotNull(status.Render.Report);
+    }
+
+    private static string Body(HttpContext context) => Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray());
+
+    private sealed class Fixture
+    {
+        private readonly PhysicalDisplayRequests _requests;
+
+        internal Fixture()
+        {
+            Health = new(Clock);
+            var profile = PhysicalDisplayProfile.Find("overview-c2")!;
+            using var provider = new PhysicalFileProvider(WebRoot());
+            var collector = new OperationsCollector([], Clock, NullLogger<OperationsCollector>.Instance);
+            _requests = new(new(ListenAddress, 54119, ReceiverAddress), profile, profile.LoadAssets(provider),
+                collector, Health, NullLogger.Instance);
+        }
+
+        internal Clock Clock { get; } = new();
+        internal DisplayDeliveryHealth Health { get; }
+
+        internal Task<HttpContext> Report(string body, string origin = Origin, string contentType = "application/json") =>
+            Request("/render-heartbeat", method: "POST", body: body, origin: origin, contentType: contentType);
+
+        internal async Task<HttpContext> Request(string rawTarget, string host = Host, string method = "GET",
+            IPAddress? peer = null, bool forwarded = false, string? body = null, string? origin = null,
+            string? contentType = null)
+        {
+            var context = new DefaultHttpContext();
+            context.Connection.RemoteIpAddress = peer ?? ReceiverAddress;
+            context.Request.Host = new(host);
+            context.Request.Method = method;
+            context.Request.Path = "/display";
+            context.Features.Get<IHttpRequestFeature>()!.RawTarget = rawTarget;
+            context.Response.Body = new MemoryStream();
+            if (forwarded) context.Request.Headers["X-Forwarded-For"] = ReceiverAddress.ToString();
+            if (origin is not null) context.Request.Headers.Origin = origin;
+            if (body is not null)
+            {
+                var bytes = Encoding.UTF8.GetBytes(body);
+                context.Request.Body = new MemoryStream(bytes);
+                context.Request.ContentLength = bytes.Length;
+                context.Request.ContentType = contentType;
+            }
+
+            await _requests.HandleAsync(context);
+            return context;
+        }
+
+        private static string WebRoot()
+        {
+            for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            {
+                var root = Path.Combine(directory.FullName, "src", "HomeOps.Api", "wwwroot");
+                if (Directory.Exists(root)) return root;
+            }
+
+            throw new DirectoryNotFoundException("HomeOps web assets were not found from the test output directory.");
+        }
+    }
+
+    private sealed class EmptyWebEnvironment : IWebHostEnvironment
+    {
+        public string ApplicationName { get; set; } = "HomeOps tests";
+        public string EnvironmentName { get; set; } = "Testing";
+        public string ContentRootPath { get; set; } = "";
+        public string WebRootPath { get; set; } = "";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 12, 2, 0, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        internal void Advance(int seconds) => _now = _now.AddSeconds(seconds);
+    }
+}

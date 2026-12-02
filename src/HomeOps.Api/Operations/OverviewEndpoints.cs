@@ -14,6 +14,7 @@ internal static class OverviewEndpoints
                  path.StartsWithSegments("/operations/overview-c") ||
                  path.StartsWithSegments("/operations/overview-c2") ||
                  path.StartsWithSegments("/operations/overview-d") ||
+                 path.StartsWithSegments("/operations/physical-display") ||
                  path.StartsWithSegments("/api/operations/overview")) &&
                 (address is null || !IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address)))
             {

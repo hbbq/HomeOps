@@ -1,3 +1,10 @@
+const displayManagementLink = document.querySelector("#display-management");
+if (displayManagementLink) {
+  const host = window.location.hostname.toLowerCase();
+  displayManagementLink.hidden =
+    host !== "localhost" && host !== "[::1]" && host !== "::1" && !/^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
 const devicesElement = document.querySelector("#devices");
 const statusElement = document.querySelector("#status");
 const refreshButton = document.querySelector("#refresh");

@@ -1,0 +1,23 @@
+/* Keep the existing C2 geometry and replace the effects Chrome 90 cannot express. */
+@supports not selector(:has(*)) {
+  .ow-home.ow-refined .ow-spark:empty { visibility: hidden; }
+  .c2-window .ow-x-axis > :only-child { margin-inline: auto; }
+}
+
+/* Restore chart segment fills and boundaries where color-mix is unavailable. */
+@supports not (color: color-mix(in srgb, red, transparent)) {
+  .ow-distribution-refined.ow-blue .ow-distribution-row::before {
+    background: rgba(131, 183, 243, .15);
+    border-inline-end-color: rgba(131, 183, 243, .60);
+  }
+  .ow-distribution-refined.ow-teal .ow-distribution-row::before {
+    background: rgba(104, 214, 194, .15);
+    border-inline-end-color: rgba(104, 214, 194, .60);
+  }
+  .ow-distribution-refined.ow-purple .ow-distribution-row::before {
+    background: rgba(178, 167, 235, .15);
+    border-inline-end-color: rgba(178, 167, 235, .60);
+  }
+}
+
+.overview-legacy-link, .c2-codex-more, .ow-project-link { display: none; }

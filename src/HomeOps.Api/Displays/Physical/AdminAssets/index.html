@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Physical displays · HomeOps</title>
+  <link rel="stylesheet" href="/dashboard/styles.css">
+  <link rel="stylesheet" href="/admin/displays/styles.css">
+  <script src="/admin/displays/app.js" defer></script>
+</head>
+<body>
+  <header class="management-header">
+    <div>
+      <a class="eyebrow home-link" href="/dashboard/">HomeOps measurements</a>
+      <h1>Physical displays</h1>
+    </div>
+    <button class="secondary" id="refresh" type="button">Refresh</button>
+  </header>
+
+  <main>
+    <p id="load-status" class="status" role="status">Loading displays…</p>
+    <div id="manager" hidden>
+      <section class="device display-summary" aria-labelledby="selected-name">
+        <div class="summary-header">
+          <div>
+            <h2 id="selected-name"></h2>
+            <p class="device-source" id="selected-subtitle"></p>
+          </div>
+          <label class="display-field">
+            <span>Display</span>
+            <select id="display-select"></select>
+          </label>
+        </div>
+        <dl class="summary-metrics" id="summary-metrics">
+          <div><dt>Mode</dt><dd id="summary-mode">—</dd></div>
+          <div><dt>Desired power</dt><dd id="summary-desired">—</dd></div>
+          <div><dt>Actual TV power</dt><dd id="summary-actual">Unknown</dd></div>
+          <div><dt>Next transition</dt><dd id="summary-transition">—</dd></div>
+        </dl>
+      </section>
+
+      <div class="management-grid">
+        <div class="live-column" id="live-column">
+          <section class="device panel" id="controls" aria-labelledby="operations-title">
+            <h2 id="operations-title">Operations</h2>
+            <fieldset id="mode-buttons">
+              <legend>Presence mode</legend>
+              <div class="button-row modes">
+                <button class="secondary" data-command="auto" type="button" aria-pressed="false">Auto</button>
+                <button class="secondary" data-command="always-on" type="button" aria-pressed="false">Always On</button>
+                <button class="secondary" data-command="always-off" type="button" aria-pressed="false">Always Off</button>
+              </div>
+            </fieldset>
+            <div class="operations-row">
+              <span id="hold-state">Loading hold status…</span>
+              <button class="secondary" data-command="hold" type="button">Hold</button>
+              <button class="secondary" data-command="resume" type="button" hidden>Resume</button>
+            </div>
+            <div class="button-row actions" aria-label="Manual display actions">
+              <button data-command="on" type="button">Wake</button>
+              <button class="secondary" data-command="restart" type="button">Restart dashboard</button>
+              <button class="danger" data-command="off" type="button">Power off</button>
+            </div>
+            <p class="status context-note" id="command-context"></p>
+            <p class="status response" id="action-status" role="status" hidden></p>
+          </section>
+
+          <section class="device panel" aria-labelledby="health-title">
+            <h2 id="health-title">Display health</h2>
+            <dl class="details-list">
+              <div><dt>Motion sensor</dt><dd id="motion-status">—</dd></div>
+              <div><dt>Last accepted motion</dt><dd id="last-motion">—</dd></div>
+              <div><dt>Cast connection</dt><dd id="cast-status">—</dd></div>
+              <div><dt>Cast session</dt><dd id="session-status">—</dd></div>
+              <div><dt>Delivery listener</dt><dd id="delivery-status">—</dd></div>
+              <div><dt>Rendering</dt><dd id="render-status">—</dd></div>
+              <div><dt>Overview feed</dt><dd id="overview-feed">—</dd></div>
+              <div><dt>Claude feed</dt><dd id="claude-feed">—</dd></div>
+              <div><dt>Assistant authentication</dt><dd id="auth-status">—</dd></div>
+            </dl>
+            <div class="button-row auth-actions">
+              <button class="secondary" data-command="check-auth" type="button">Check authentication</button>
+            </div>
+            <details class="reauthorization">
+              <summary>Reauthorize Assistant</summary>
+              <p>Run the Assistant helper as the HomeOps service owner on the host. Use the original Desktop OAuth client JSON stored outside the workspace.</p>
+              <code>.\tools\PhysicalDisplayCast\.venv\Scripts\python.exe -I -u .\tools\PhysicalDisplayCast\assistant_power.py authorize --client "C:\private\google-desktop-client.json"</code>
+              <p>Return here and check authentication after browser consent.</p>
+            </details>
+          </section>
+        </div>
+
+        <section class="device panel config-panel" aria-labelledby="config-title">
+          <h2 id="config-title">Configuration</h2>
+          <p id="config-state" class="status"></p>
+          <form id="configuration">
+            <div class="form-grid">
+              <label>
+                <span>Receiver name</span>
+                <input id="receiver-name" name="receiverName" maxlength="100" required>
+              </label>
+              <label>
+                <span>Dashboard profile</span>
+                <select id="profile" name="profile" required></select>
+              </label>
+              <label class="full">
+                <span>Receiver UUID</span>
+                <input id="receiver-id" name="receiverId" maxlength="36" autocapitalize="off" spellcheck="false" required>
+              </label>
+              <label>
+                <span>Receiver IPv4</span>
+                <input id="receiver-address" name="receiverAddress" maxlength="15" inputmode="decimal" spellcheck="false" required>
+              </label>
+              <label>
+                <span>Listener IPv4</span>
+                <input id="listen-address" name="listenAddress" maxlength="15" inputmode="decimal" spellcheck="false" required>
+              </label>
+              <label>
+                <span>Listener port</span>
+                <input id="port" name="port" type="number" min="1" max="65535" step="1" required>
+              </label>
+              <label>
+                <span>Off-delay (seconds)</span>
+                <input id="off-delay" name="offDelaySeconds" type="number" min="1" max="86400" step="1" required>
+              </label>
+              <label class="full">
+                <span>Motion sensor</span>
+                <select id="motion-sensor" name="sensor"></select>
+              </label>
+            </div>
+            <div id="pending" class="pending" hidden>
+              <p>Saved changes apply after HomeOps restarts.</p>
+              <ul id="pending-list"></ul>
+            </div>
+            <div class="button-row save-row">
+              <button id="save-configuration" type="submit">Save configuration</button>
+              <button class="secondary" id="discard" type="button">Discard edits</button>
+            </div>
+            <p id="config-message" class="status response" role="status" hidden></p>
+          </form>
+        </section>
+      </div>
+
+      <section class="device panel events" id="events" aria-labelledby="events-title">
+        <h2 id="events-title">Recent activity</h2>
+        <p id="events-empty" class="status">No activity recorded yet.</p>
+        <div id="events-list" role="list"></div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-detail">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-detail"></p>
+      <div class="button-row">
+        <button class="secondary" type="submit" value="cancel" autofocus>Cancel</button>
+        <button id="confirm-action" type="submit" value="apply">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

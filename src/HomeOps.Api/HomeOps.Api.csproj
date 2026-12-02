@@ -7,6 +7,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Include="../../tools/PhysicalDisplayCast/cast_helper.py"
+          Link="PhysicalDisplayCast/cast_helper.py" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../tools/PhysicalDisplayCast/assistant_power.py"
+          Link="PhysicalDisplayCast/assistant_power.py" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Displays/Physical/AdminAssets/*"
+                      LogicalName="PhysicalDisplayAdmin.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../docs/operations-center/overview-information-manifest.v1.json"
                       LogicalName="OverviewInformationManifest" />
   </ItemGroup>

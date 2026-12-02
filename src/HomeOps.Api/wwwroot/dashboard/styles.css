@@ -169,3 +169,17 @@ time {
     flex-direction: column;
   }
 }
+
+
+.dashboard-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+
+.dashboard-actions a {
+  color: #28643f;
+  font-size: 0.9rem;
+  font-weight: 650;
+}

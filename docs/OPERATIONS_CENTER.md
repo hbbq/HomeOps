@@ -171,6 +171,8 @@ Use the `Operations` settings section or double-underscore environment variables
 
 The payload is an allowlisted presentation projection. Keep credentials in the service owner's protected configuration and use the local origin for the screen. Overview enforces direct-loopback access to pages, its assets and its cache endpoint. `Operations:AllowRemoteAccess` controls the legacy snapshot endpoint. The Operations cache endpoints support GET; reading them performs no upstream fetch, acknowledgement or repair.
 
+The optional physical display listener serves an isolated C2 presentation to a configured LAN receiver. Setup, rollback and the implementation phases are in the [physical display guide](operations-center/physical-display.md).
+
 ### BQ operation
 
 From the workspace root, inspect the **homeops** service and its configured readiness URL. Status exits zero even when a service is stopped. Read the reported managed state and readiness. Start HomeOps through BQ when the operator wants it running. Configuration and the service command live in the [BQ service registry](../../bq.services.json). [Workspace service rules](../../AGENTS.md)

@@ -10,7 +10,8 @@ public sealed class SmartThingsMeasurementSource(
     IHttpClientFactory httpClientFactory,
     IOptions<SmartThingsOptions> options,
     ILogger<SmartThingsMeasurementSource> logger,
-    IDbContextFactory<HomeOpsDbContext> dbContextFactory) : ITrackedMeasurementSource
+    IDbContextFactory<HomeOpsDbContext> dbContextFactory,
+    SmartThingsMotionMonitor? motionMonitor = null) : ITrackedMeasurementSource
 {
     private const string SourceName = "smartthings";
 
@@ -46,16 +47,27 @@ public sealed class SmartThingsMeasurementSource(
         {
             devices = await GetDevicesAsync(httpClient, time => inventoryContact = time, cancellationToken);
         }
-        catch (Exception exception) when (captureInventoryFailure && !cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
+            motionMonitor?.ReportUnavailable(AcquisitionReadResult.Failure(exception));
+            if (!captureInventoryFailure)
+                throw;
             logger.LogWarning(exception, "Could not refresh SmartThings device inventory");
             return new AcquisitionReadResult([], inventoryContact, FailedCount: 1,
                 Fault: AcquisitionReadResult.Failure(exception));
         }
 
+        var motionDevice = motionMonitor is { IsConfigured: true }
+            ? devices.FirstOrDefault(device => motionMonitor.Matches(device.Id)) : null;
+        if (motionDevice is null)
+            motionMonitor?.ReportMissing("sensor-not-in-inventory");
+
+        Task? motionRead = null;
         var maxConcurrency = Math.Clamp(_options.MaxConcurrentDeviceReads, 1, 16);
         using var concurrency = new SemaphoreSlim(maxConcurrency, maxConcurrency);
         var reads = await Task.WhenAll(devices.Select(ReadDeviceAsync));
+        if (motionRead is not null)
+            await motionRead;
         var samples = reads.SelectMany(read => read.Samples).ToArray();
         var listed = devices.Select(device => device.Id).ToHashSet(StringComparer.Ordinal);
         var readDevices = reads.Where(read => read.Fault is null).Select(read => read.Id).ToHashSet(StringComparer.Ordinal);
@@ -82,6 +94,10 @@ public sealed class SmartThingsMeasurementSource(
                 }
 
                 var mapped = MapStatus(device.Id, device.Name, status.RootElement, DateTimeOffset.UtcNow);
+                if (ReferenceEquals(device, motionDevice))
+                    motionRead = motionMonitor!.ObserveAsync(httpClient, device.Id, device.LocationId, mapped,
+                        TimeProvider.System, cancellationToken);
+
                 var contacts = mapped.Where(sample => sample.PointKey.EndsWith("/contactSensor/contact", StringComparison.Ordinal)).ToArray();
                 if (contacts.Length == 0 || device.LocationId is null)
                 {
@@ -120,6 +136,8 @@ public sealed class SmartThingsMeasurementSource(
             }
             catch (Exception exception)
             {
+                if (ReferenceEquals(device, motionDevice))
+                    motionMonitor!.ReportUnavailable(AcquisitionReadResult.Failure(exception));
                 logger.LogWarning(exception, "Could not read SmartThings device {DeviceId}; continuing with other devices", device.Id);
                 return new DeviceRead(device.Id, [], contactedAt, AcquisitionReadResult.Failure(exception));
             }
