@@ -18,6 +18,11 @@ internal static class OperationsCenterExtensions
         AddTelemetryClient(services, "OperationsOpenAi");
         AddTelemetryClient(services, "OperationsWakaTime");
         AddTelemetryClient(services, "OperationsGitHub");
+        AddTelemetryClient(services, U1OperationsSource.ClientName);
+        services.AddSingleton<IU1Estimator, ProvisionalU1Estimator>();
+        services.AddSingleton<U1ThumbnailCache>();
+        if (configuration.GetValue("Operations:SnapmakerU1:Enabled", false))
+            services.AddSingleton<IOperationsSource, U1OperationsSource>();
         services.AddSingleton<LocalGitOperationsSource>();
         services.AddSingleton<IOperationsSource>(provider => provider.GetRequiredService<LocalGitOperationsSource>());
         services.AddSingleton<GitHubOperationsSource>();

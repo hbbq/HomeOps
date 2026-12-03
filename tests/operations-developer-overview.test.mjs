@@ -3,6 +3,8 @@ import test from "node:test";
 import { barScale, capacitySummary, costCurrency, isOverview, reportedCost }
   from "../src/HomeOps.Api/wwwroot/operations/developer-overview/app.js";
 
+import { printerForecasts, selectContextualPanel } from "../src/HomeOps.Api/wwwroot/operations/developer-overview/contextual.js";
+
 const now = Date.parse("2026-12-03T10:00:00Z");
 
 test("the projected feed keeps explicit calendar slots even when every value is missing", () => {
@@ -43,4 +45,29 @@ test("OpenAI costs use one reported currency and retain partial amounts and miss
   assert.equal(reportedCost([], "USD", true), 0);
   assert.equal(reportedCost([eur], "USD", false), null);
   assert.equal(reportedCost(null, "USD", false), null);
+});
+
+test("contextual selection respects the profile, known kinds, priority and visibility deadline", () => {
+  const panel = { kind: "snapmaker-u1", priority: 1, freshness: "fresh", content: { state: "printing" },
+    expiresAt: new Date(now + 1000).toISOString() };
+  const error = { ...panel, priority: 2, content: { state: "error" } };
+  const unsupported = { ...panel, priority: 100, kind: "other" };
+  const expired = { ...panel, priority: 100, expiresAt: new Date(now).toISOString() };
+  const idle = { ...panel, priority: 100, content: { state: "idle" } };
+  const contextualPanels = [panel, error, unsupported, expired, idle];
+  assert.equal(selectContextualPanel({ contextualPanels }, now), null);
+  assert.equal(selectContextualPanel({ contextualLayout: "a", contextualPanels }, now), error);
+  assert.equal(selectContextualPanel({ contextualLayout: "c", contextualPanels }, now + 1000), null);
+});
+
+test("a fresh slicer-only estimate remains scoped and never becomes a job finish", () => {
+  const content = { state: "printing", estimates: {
+    printRemaining: { value: 2120, scope: "slicerPlan", observedAt: new Date(now).toISOString() },
+  } };
+  assert.deepEqual(printerForecasts(content, false, now), { label: "Slicer left", remaining: "≈ 35 min", finish: "—" });
+  for (const result of [printerForecasts(content, true, now), printerForecasts(content, false, now + 20_001),
+    printerForecasts({ ...content, state: "paused" }, false, now)]) {
+    assert.equal(result.remaining, "—");
+    assert.equal(result.finish, "—");
+  }
 });

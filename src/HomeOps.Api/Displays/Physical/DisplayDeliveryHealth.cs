@@ -1,13 +1,19 @@
+using System.Text.Json.Serialization;
+
 namespace HomeOps.Api.Displays.Physical;
 
 internal sealed record RenderHeartbeat(
     string DocumentId, int Sequence, int ViewportWidth, int ViewportHeight,
-    int DocumentHeight, int Panels, int FailedWidgets, string? LaunchId = null, RenderFrameMetrics? Fit = null)
+    int DocumentHeight, int Panels, int FailedWidgets, string? LaunchId = null, RenderFrameMetrics? Fit = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ContextualPanels = null)
 {
-    internal bool IsValid(int expectedPanels) =>
+    internal bool IsValid(int expectedPanels, bool allowExtraPanel = false) =>
         IsId(DocumentId) && (LaunchId is null || IsId(LaunchId)) &&
         Sequence > 0 && ViewportWidth is > 0 and <= 8192 && ViewportHeight is > 0 and <= 8192 &&
-        DocumentHeight is > 0 and <= 32_768 && Panels == expectedPanels && FailedWidgets >= 0 && FailedWidgets <= Panels &&
+        DocumentHeight is > 0 and <= 32_768 &&
+        (ContextualPanels is null && Panels == expectedPanels ||
+            allowExtraPanel && ContextualPanels == 1 && Panels == expectedPanels + 1) &&
+        FailedWidgets >= 0 && FailedWidgets <= Panels &&
         (Fit is null || Fit.IsValid());
 
     internal static bool IsId(string? value) =>

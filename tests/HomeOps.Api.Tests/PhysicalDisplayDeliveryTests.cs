@@ -75,7 +75,8 @@ public sealed class PhysicalDisplayDeliveryTests
         }).Build();
 
         var gateway = new PhysicalDisplayGateway(config, new EmptyWebEnvironment(),
-            new([], clock, NullLogger<OperationsCollector>.Instance), health, NullLogger<PhysicalDisplayGateway>.Instance);
+            new([], clock, NullLogger<OperationsCollector>.Instance), health, NullLogger<PhysicalDisplayGateway>.Instance,
+            new U1ThumbnailCache(clock));
         await gateway.StartAsync(CancellationToken.None);
         Assert.Equal(expectedState, health.Snapshot().Listener);
         await gateway.StopAsync(CancellationToken.None);
@@ -150,6 +151,56 @@ public sealed class PhysicalDisplayDeliveryTests
     }
 
     [Theory]
+    [InlineData("developer-overview", "a", 7, 400)]
+    [InlineData("developer-overview", "b", 7, 204)]
+    [InlineData("developer-overview", "c", 7, 204)]
+    [InlineData("developer-overview", null, 7, 400)]
+    [InlineData("overview-c2", "b", 10, 400)]
+    public async Task ExtraPanelIsAcceptedOnlyForAnOptedInAdditiveDeveloperLayout(
+        string profile, string? layout, int baseCount, int expected)
+    {
+        var fixture = new Fixture(profile, layout);
+        var baseline = Heartbeat.Replace("\"panels\":10", $"\"panels\":{baseCount}");
+        Assert.Equal(204, (await fixture.Report(baseline)).Response.StatusCode);
+        var additive = Heartbeat.Replace("\"sequence\":1", "\"sequence\":2")
+            .Replace("\"panels\":10", $"\"panels\":{baseCount + 1}");
+        Assert.Equal(400, (await fixture.Report(additive)).Response.StatusCode);
+        additive = additive.Replace("\"failedWidgets\":0", "\"failedWidgets\":0,\"contextualPanels\":1");
+        Assert.Equal(expected, (await fixture.Report(additive)).Response.StatusCode);
+        if (expected == 204)
+        {
+            Assert.Equal(baseCount + 1, fixture.Health.Snapshot().Render.Report!.Panels);
+            Assert.Equal(204, (await fixture.Report(baseline.Replace("\"sequence\":1", "\"sequence\":3"))).Response.StatusCode);
+            Assert.Equal("fresh", fixture.Health.Snapshot().Render.State);
+        }
+    }
+
+    [Fact]
+    public async Task ContextualThumbnailRequiresAnEnabledDeveloperLayoutAndExactCachedToken()
+    {
+        var fixture = new Fixture("developer-overview", "a");
+        var png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGNYsOEAEDFAKAA5TghBrEKkFgAAAABJRU5ErkJggg==");
+        var token = Assert.IsType<string>(fixture.Thumbnails.Store(
+            new("fixture.gcode", 100, 1, null, ".thumbs/fixture.png", null), png));
+        var target = U1ThumbnailCache.PathPrefix + token;
+        var response = await fixture.Request(target);
+        Assert.Equal(200, response.Response.StatusCode);
+        Assert.Equal("image/png", response.Response.ContentType);
+        Assert.Equal("same-origin", response.Response.Headers["Cross-Origin-Resource-Policy"].ToString());
+        Assert.Equal(png, ((MemoryStream)response.Response.Body).ToArray());
+        Assert.Equal(404, (await fixture.Request(target + "?try=1")).Response.StatusCode);
+        Assert.Equal(404, (await fixture.Request(U1ThumbnailCache.PathPrefix + "A" + token[1..])).Response.StatusCode);
+        Assert.Equal(404, (await fixture.Request(U1ThumbnailCache.PathPrefix + new string('0', 32))).Response.StatusCode);
+        Assert.Equal(403, (await fixture.Request(target, peer: ListenAddress)).Response.StatusCode);
+        Assert.Equal(405, (await fixture.Request(target, method: "POST")).Response.StatusCode);
+        Assert.Equal(404, (await new Fixture("developer-overview").Request(target)).Response.StatusCode);
+        Assert.Equal(404, (await new Fixture("overview-c2", "b").Request(target)).Response.StatusCode);
+        Assert.Equal("waiting", fixture.Health.Snapshot().OverviewFeed.State);
+    }
+
+    [Theory]
+    [InlineData("/api/operations/snapmaker-u1/thumbnail/0123456789abcdef0123456789abcdef")]
     [InlineData("/operations/developer-overview")]
     [InlineData("/operations/developer-overview/index.html")]
     [InlineData("/operations/developer-overview/app.js")]
@@ -347,18 +398,20 @@ public sealed class PhysicalDisplayDeliveryTests
     {
         private readonly PhysicalDisplayRequests _requests;
 
-        internal Fixture(string profileId = "overview-c2")
+        internal Fixture(string profileId = "overview-c2", string? layout = null)
         {
             Health = new(Clock);
+            Thumbnails = new(Clock);
             var profile = PhysicalDisplayProfile.Find(profileId)!;
             using var provider = new PhysicalFileProvider(WebRoot());
             var collector = new OperationsCollector([], Clock, NullLogger<OperationsCollector>.Instance);
             _requests = new(new(ListenAddress, 54119, ReceiverAddress), profile, profile.LoadAssets(provider),
-                collector, Health, NullLogger.Instance);
+                collector, Health, NullLogger.Instance, contextualLayout: layout, thumbnailCache: Thumbnails);
         }
 
         internal Clock Clock { get; } = new();
         internal DisplayDeliveryHealth Health { get; }
+        internal U1ThumbnailCache Thumbnails { get; }
 
         internal Task<HttpContext> Report(string body, string origin = Origin, string contentType = "application/json") =>
             Request("/render-heartbeat", method: "POST", body: body, origin: origin, contentType: contentType);

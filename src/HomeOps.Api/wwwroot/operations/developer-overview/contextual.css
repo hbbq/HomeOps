@@ -1,0 +1,297 @@
+/* The base board owns the tracks until a contextual view is active. */
+#board[data-contextual-layout="a"] #wakatime[hidden],
+.printer-panel [hidden] { display: none; }
+
+#board[data-contextual-layout="b"] {
+  grid-template-columns: minmax(0, 1fr) 490px;
+}
+#board[data-contextual-layout="b"] .status-bar,
+#board[data-contextual-layout="c"] .status-bar { grid-column: 1 / -1; }
+#board[data-contextual-layout="b"] .capacity-row { grid-area: 2 / 1; }
+#board[data-contextual-layout="b"] .activity-row { grid-area: 3 / 1; }
+#board[data-contextual-layout="b"] .printer-panel { grid-area: 2 / 2 / span 2; }
+#board[data-contextual-layout="b"] .activity-panel { padding-right: 16px; padding-left: 16px; }
+#board[data-contextual-layout="b"] .activity-panel .pair { gap: 7px; font-size: 31px; }
+#board[data-contextual-layout="b"] .commit-summary .pair { gap: 4px; font-size: 25px; }
+#board[data-contextual-layout="b"] .summary-group + .summary-group { padding-left: 7px; }
+#board[data-contextual-layout="b"] .summary-label { font-size: 16px; }
+#board[data-contextual-layout="b"] .cost-value { font-size: 23px; }
+#board[data-contextual-layout="b"] .cost-value[data-long] { font-size: 19px; }
+
+#board[data-contextual-layout="c"] {
+  grid-template-rows: 64px minmax(0, 1.16fr) minmax(0, 1fr) 288px;
+}
+#board[data-contextual-layout="c"] .capacity-body { grid-template-rows: 78px 8px minmax(0, 1fr); gap: 9px; }
+#board[data-contextual-layout="c"] .capacity-percent { font-size: 72px; }
+#board[data-contextual-layout="c"] .activity-panel { grid-template-rows: 38px 62px minmax(0, 1fr); gap: 7px; }
+
+.printer-panel {
+  --printer-accent: var(--teal);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border-top: 3px solid var(--printer-accent);
+}
+.printer-panel[data-state="preparing"], .printer-panel[data-state="finalizing"] { --printer-accent: var(--blue); }
+.printer-panel[data-state="paused"], .printer-panel[data-state="cancelled"],
+.printer-panel[data-freshness="stale"] { --printer-accent: var(--warn); }
+.printer-panel[data-state="error"] { --printer-accent: var(--error); }
+.printer-panel[data-state="completed"] { --printer-accent: var(--good); }
+.printer-header {
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 9px;
+}
+.printer-header h2 { font-size: 28px; font-weight: 650; line-height: 1.15; white-space: nowrap; }
+.printer-state { color: var(--printer-accent); font-size: 23px; line-height: 1.15; font-weight: 660; white-space: nowrap; }
+.printer-body {
+  display: grid;
+  grid-template-rows: minmax(109px, auto) auto auto;
+  align-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+.printer-hero {
+  align-items: start;
+  display: grid;
+  gap: 13px;
+  grid-template-columns: 102px minmax(0, 1fr);
+  min-width: 0;
+}
+.printer-thumbnail {
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  height: 110px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--plot);
+}
+.printer-image { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.printer-no-image { color: var(--muted); font-size: 15px; font-weight: 600; white-space: nowrap; }
+.printer-job-detail { min-width: 0; display: grid; align-content: start; gap: 4px; }
+.printer-job, .printer-activity, .printer-calibration {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.printer-job {
+  color: var(--ink);
+  font-size: 26px;
+  font-weight: 660;
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.printer-activity { color: var(--printer-accent); font-size: 21px; font-weight: 640; line-height: 1.2; white-space: nowrap; }
+.printer-activity:empty, .printer-calibration:empty, .printer-progress-unavailable:empty { display: none; }
+.printer-detail:empty { display: none; }
+.printer-calibration { color: var(--muted); font-size: 15px; line-height: 1.16; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+#board[data-contextual-layout="a"] .printer-panel[data-state="preparing"] .printer-job { -webkit-line-clamp: 1; }
+.printer-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 9px; }
+.printer-progress-track { display: block; height: 8px; overflow: hidden; border-radius: 5px; background: #243746; }
+.printer-progress-fill { height: 100%; display: block; border-radius: inherit; background: var(--printer-accent); }
+.printer-progress-value { color: var(--ink); font-size: 22px; font-weight: 660; white-space: nowrap; }
+.printer-progress-unavailable, .printer-progress-label { color: var(--muted); font-size: 15px; font-weight: 580; }
+.printer-progress-label { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.printer-metrics { display: grid; min-width: 0; gap: 8px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.printer-metric {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  align-content: center;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.printer-label { color: var(--muted); font-size: 16px; line-height: 1.2; font-weight: 610; white-space: nowrap; }
+.printer-metric-value { font-size: 21px; font-weight: 650; line-height: 1.15; white-space: nowrap; }
+.printer-metric-value[data-available="false"] { color: var(--muted); font-size: 15px; }
+.printer-metric-value[title] { overflow: hidden; text-overflow: ellipsis; }
+.printer-thermals { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.printer-thermal-label, .printer-bed { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.printer-thermal-label { justify-content: space-between; }
+.printer-bed .printer-temperature { font-size: 18px; }
+.printer-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; min-width: 0; }
+.printer-tool {
+  min-width: 0;
+  overflow: hidden;
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px 5px 6px;
+  background: var(--plot);
+}
+.printer-tool[data-active="true"] { border-color: #428478; }
+.printer-tool-state { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.printer-tool-state strong { color: var(--ink); font-size: 15px; }
+.printer-tool-state span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 14px; }
+.printer-tool[data-active="true"] .printer-tool-state span { color: var(--teal); }
+.printer-temperature { color: var(--ink); font-size: 17px; line-height: 1; white-space: nowrap; }
+.printer-temp-target { color: var(--muted); margin-left: 2px; }
+.printer-material { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 14px; line-height: 1.15; min-width: 0; }
+.printer-material > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.printer-swatch { flex: 0 0 11px; height: 11px; border: 1px solid #afbfca; border-radius: 50%; }
+.printer-warning {
+  color: var(--warn);
+  height: 23px;
+  font-size: 17px;
+  font-weight: 620;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.printer-panel[data-state="error"] .printer-warning { color: var(--error); }
+
+#board[data-contextual-layout="a"] .printer-panel { padding-top: 17px; padding-bottom: 12px; gap: 9px; }
+#board[data-contextual-layout="a"] .printer-body { gap: 9px; }
+
+#board[data-contextual-layout="b"] .printer-panel { padding: 20px; gap: 17px; }
+#board[data-contextual-layout="b"] .printer-body { grid-template-rows: minmax(0, 1fr) auto auto; gap: 14px; align-content: stretch; }
+#board[data-contextual-layout="b"] .printer-hero { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; }
+#board[data-contextual-layout="b"] .printer-thumbnail { height: 174px; }
+#board[data-contextual-layout="b"] .printer-no-image { font-size: 22px; }
+#board[data-contextual-layout="b"] .printer-job { font-size: 35px; }
+#board[data-contextual-layout="b"] .printer-activity { font-size: 26px; }
+#board[data-contextual-layout="b"] .printer-calibration { font-size: 19px; }
+#board[data-contextual-layout="b"] .printer-progress-label,
+#board[data-contextual-layout="b"] .printer-progress-unavailable { font-size: 19px; }
+#board[data-contextual-layout="b"] .printer-progress-value { font-size: 30px; }
+#board[data-contextual-layout="b"] .printer-metrics,
+#board[data-contextual-layout="b"] .printer-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#board[data-contextual-layout="b"] .printer-metric { padding: 6px 0; border-bottom: none; }
+#board[data-contextual-layout="b"] .printer-label { font-size: 20px; }
+#board[data-contextual-layout="b"] .printer-metric-value { font-size: 27px; }
+#board[data-contextual-layout="b"] .printer-tool { padding: 7px 10px 8px; }
+#board[data-contextual-layout="b"] .printer-tool-state strong,
+#board[data-contextual-layout="b"] .printer-tool-state span,
+#board[data-contextual-layout="b"] .printer-material { font-size: 18px; }
+#board[data-contextual-layout="b"] .printer-temperature { font-size: 23px; }
+#board[data-contextual-layout="b"] .printer-warning {
+  height: 47px;
+  font-size: 19px;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+#board[data-contextual-layout="c"] .printer-panel {
+  grid-template: "heading warning" 38px "body body" minmax(0, 1fr) / minmax(430px, .7fr) minmax(0, 1fr);
+  padding: 10px 22px 14px;
+  gap: 7px 20px;
+}
+#board[data-contextual-layout="c"] .printer-header {
+  grid-area: heading;
+  justify-content: flex-start;
+  align-items: baseline;
+  align-self: center;
+  gap: 18px;
+  border: 0;
+  padding: 0;
+}
+#board[data-contextual-layout="c"] .printer-warning {
+  grid-area: warning;
+  align-self: center;
+  text-align: right;
+  font-size: 20px;
+  height: 25px;
+}
+#board[data-contextual-layout="c"] .printer-body {
+  grid-area: body;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, .80fr) minmax(0, 1.04fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-content: stretch;
+  gap: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+#board[data-contextual-layout="c"] .printer-hero {
+  grid-template: minmax(0, 1fr) / 216px minmax(0, 1fr);
+  align-items: stretch;
+}
+#board[data-contextual-layout="c"] .printer-thumbnail { height: 100%; }
+#board[data-contextual-layout="c"] .printer-no-image { font-size: 20px; }
+#board[data-contextual-layout="c"] .printer-job-detail { align-content: center; gap: 6px; }
+#board[data-contextual-layout="c"] .printer-job { font-size: 32px; }
+#board[data-contextual-layout="c"] .printer-activity { font-size: 24px; }
+#board[data-contextual-layout="c"] .printer-calibration { font-size: 19px; }
+#board[data-contextual-layout="c"] .printer-panel[data-state="preparing"] .printer-activity {
+  order: -1;
+  font-size: 32px;
+  line-height: 1.08;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+#board[data-contextual-layout="c"] .printer-panel[data-state="preparing"] .printer-job {
+  font-size: 23px;
+  -webkit-line-clamp: 1;
+}
+#board[data-contextual-layout="c"] .printer-progress {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 14px;
+}
+#board[data-contextual-layout="c"] .printer-progress-track { grid-area: 2 / 2; height: 12px; align-self: start; }
+#board[data-contextual-layout="c"] .printer-progress-label { grid-area: 1 / 2; align-self: end; }
+#board[data-contextual-layout="c"] .printer-progress-label,
+#board[data-contextual-layout="c"] .printer-progress-unavailable { font-size: 19px; }
+#board[data-contextual-layout="c"] .printer-progress-value {
+  grid-area: 1 / 1 / span 2;
+  color: var(--printer-accent);
+  font-size: 55px;
+  font-weight: 690;
+  letter-spacing: -.045em;
+  line-height: 1;
+}
+#board[data-contextual-layout="c"] .printer-panel[data-state="preparing"] .printer-progress-value { font-size: 44px; }
+#board[data-contextual-layout="c"] .printer-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: 1.22fr 1fr;
+  border-inline: 1px solid var(--line);
+  padding-inline: 18px;
+  gap: 0 12px;
+}
+#board[data-contextual-layout="c"] .printer-metric { border-top: none; padding: 6px 0; }
+#board[data-contextual-layout="c"] .printer-metric:nth-child(n+3) { border-bottom: none; }
+#board[data-contextual-layout="c"] .printer-label { font-size: 20px; }
+#board[data-contextual-layout="c"] .printer-metric-value { font-size: 27px; }
+#board[data-contextual-layout="c"] .printer-metric:nth-child(-n+2) .printer-metric-value { font-size: 40px; }
+#board[data-contextual-layout="c"] .printer-metric:nth-child(-n+2) .printer-metric-value[data-available="false"] { font-size: 26px; }
+#board[data-contextual-layout="c"] .printer-thermals { grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+#board[data-contextual-layout="c"] .printer-tool { align-content: center; padding: 9px; gap: 10px; }
+#board[data-contextual-layout="c"] .printer-tool[data-active="true"] {
+  border-color: var(--teal);
+  background: #193438;
+  box-shadow: inset 0 3px var(--teal);
+}
+#board[data-contextual-layout="c"] .printer-tool[data-active="true"] .printer-tool-state span {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--teal);
+  color: var(--plot);
+  font-weight: 720;
+}
+#board[data-contextual-layout="c"] .printer-tool-state span,
+#board[data-contextual-layout="c"] .printer-tool-state strong,
+#board[data-contextual-layout="c"] .printer-material { font-size: 18px; }
+#board[data-contextual-layout="c"] .printer-temperature { font-size: 23px; }
+#board[data-contextual-layout="c"] .printer-swatch { flex-basis: 21px; height: 21px; border-width: 2px; }

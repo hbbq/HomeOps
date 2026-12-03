@@ -7,6 +7,7 @@ internal sealed class OperationsOptions
 
     public bool AllowRemoteAccess { get; set; }
     public string ActivityPath { get; set; } = "App_Data/operations/activity-v1.json";
+    public U1Options SnapmakerU1 { get; set; } = new();
 
     public CodexCapacityOptions CodexCapacity { get; set; } = new()
     {

@@ -1,9 +1,10 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using HomeOps.Api.Operations;
 
 namespace HomeOps.Api.Displays.Physical;
 
-// Project only values that can appear on the board. Source names, diagnostics, identities and raw rows stay on the host.
+// Project display values and opaque context IDs. Upstream identities, diagnostics and raw rows stay on the host.
 internal static class DeveloperDisplayProjection
 {
     private const int ActivityDays = 14;
@@ -13,7 +14,8 @@ internal static class DeveloperDisplayProjection
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly char[] NameSeparators = [' ', '-', '_', '/'];
 
-    internal static byte[] ProjectOverview(OperationsSnapshot snapshot, int? officeTemperaturePointId = null)
+    internal static byte[] ProjectOverview(OperationsSnapshot snapshot, int? officeTemperaturePointId = null,
+        string? contextualLayout = null)
     {
         var sources = snapshot.Sources;
         var now = snapshot.ServerTime;
@@ -23,12 +25,12 @@ internal static class DeveloperDisplayProjection
         var local = Use(sources.GetValueOrDefault("gitLocal"));
         var github = Use(sources.GetValueOrDefault("gitHub"));
 
-        return JsonSerializer.SerializeToUtf8Bytes(new
-        {
+        var context = contextualLayout is "a" or "b" or "c" ? DeveloperPrinterContext.Project(snapshot) : null;
+        return JsonSerializer.SerializeToUtf8Bytes(new Feed(
             snapshot.ServerTime,
-            status = Status(sources, now, officeTemperaturePointId),
-            codexCapacity = Capacity(Use(sources.GetValueOrDefault("codexCapacity")), now),
-            activity = new
+            Status(sources, now, officeTemperaturePointId),
+            Capacity(Use(sources.GetValueOrDefault("codexCapacity")), now),
+            new
             {
                 codex = Series(codex, today, codex?.Data is CodexActivityData codexData
                     ? (codexData.FourteenDayHistoryComplete ? codexData.FourteenDayHistory :
@@ -41,8 +43,9 @@ internal static class DeveloperDisplayProjection
                 githubCommits = Series(github, today, github?.Data is GitHubTelemetry githubData
                     ? githubData.Days.Select(day => new ValueDay(day.Date, day.Commits)) : [])
             },
-            openAi = Costs(Use(sources.GetValueOrDefault("openAiUsage")), DateOnly.FromDateTime(now.UtcDateTime))
-        }, Json);
+            Costs(Use(sources.GetValueOrDefault("openAiUsage")), DateOnly.FromDateTime(now.UtcDateTime)),
+            context is null ? null : contextualLayout,
+            context is null ? null : [context]), Json);
     }
 
     private static object Status(IReadOnlyDictionary<string, OperationsSourceSnapshot> sources,
@@ -184,6 +187,10 @@ internal static class DeveloperDisplayProjection
 
     private static IEnumerable<DateOnly> Calendar(DateOnly today, int count) =>
         Enumerable.Range(1 - count, count).Select(today.AddDays);
+
+    private sealed record Feed(DateTimeOffset ServerTime, object Status, object? CodexCapacity, object Activity, object OpenAi,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ContextualLayout,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContextualPanel[]? ContextualPanels);
 
     private sealed record ValueDay(DateOnly Date, decimal? Value, bool Incomplete = false);
     private sealed record CapacityDayPoint(DateTimeOffset Timestamp, string WindowId, decimal UsedPercent,

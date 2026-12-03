@@ -12,7 +12,8 @@ internal sealed class PhysicalDisplayGateway(
     IWebHostEnvironment environment,
     OperationsCollector collector,
     DisplayDeliveryHealth health,
-    ILogger<PhysicalDisplayGateway> logger) : IHostedService
+    ILogger<PhysicalDisplayGateway> logger,
+    U1ThumbnailCache thumbnailCache) : IHostedService
 {
     private WebApplication? _listener;
     private PhysicalDisplayRequests? _requests;
@@ -51,7 +52,8 @@ internal sealed class PhysicalDisplayGateway(
         {
             var requests = new PhysicalDisplayRequests(network, profile,
                 profile.LoadAssets(environment.WebRootFileProvider), collector, health, logger,
-                PhysicalDisplayProfile.OfficeTemperaturePointId(configuration));
+                PhysicalDisplayProfile.OfficeTemperaturePointId(configuration),
+                PhysicalDisplayProfile.DeveloperContextualLayout(configuration), thumbnailCache);
             listener = CreateListener(network, requests);
             await listener.StartAsync(cancellationToken);
             _listener = listener;

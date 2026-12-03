@@ -12,7 +12,9 @@ internal sealed class PhysicalDisplayRequests(
     OperationsCollector collector,
     DisplayDeliveryHealth health,
     ILogger logger,
-    int? officeTemperaturePointId = null)
+    int? officeTemperaturePointId = null,
+    string? contextualLayout = null,
+    U1ThumbnailCache? thumbnailCache = null)
 {
     internal const int MaxHeartbeatBytes = 512;
     private const int MaxFeedBytes = 512 * 1024;
@@ -58,6 +60,9 @@ internal sealed class PhysicalDisplayRequests(
             _ => (DisplayFeedKind?)null
         };
 
+        var thumbnailToken = profile == PhysicalDisplayProfile.DeveloperOverview && contextualLayout is "a" or "b" or "c"
+            ? DeveloperPrinterContext.ThumbnailToken(target) : null;
+
         if (target == HeartbeatPath)
         {
             if (request.Method != HttpMethods.Post)
@@ -65,7 +70,7 @@ internal sealed class PhysicalDisplayRequests(
             else
                 await HandleHeartbeatAsync(context);
         }
-        else if (asset is null && feed is null)
+        else if (asset is null && feed is null && thumbnailToken is null)
         {
             response.StatusCode = StatusCodes.Status404NotFound;
         }
@@ -80,6 +85,13 @@ internal sealed class PhysicalDisplayRequests(
         else if (asset is not null)
         {
             await WriteAsync(context, asset.Content, asset.ContentType);
+        }
+        else if (thumbnailToken is not null)
+        {
+            if (thumbnailCache?.Get(thumbnailToken) is { } thumbnail)
+                await WriteAsync(context, thumbnail.Content, thumbnail.ContentType);
+            else
+                response.StatusCode = StatusCodes.Status404NotFound;
         }
         else
         {
@@ -120,7 +132,8 @@ internal sealed class PhysicalDisplayRequests(
             return;
         }
 
-        response.StatusCode = report is null || !report.IsValid(profile.Panels) ? StatusCodes.Status400BadRequest :
+        var allowExtraPanel = profile == PhysicalDisplayProfile.DeveloperOverview && contextualLayout is "b" or "c";
+        response.StatusCode = report is null || !report.IsValid(profile.Panels, allowExtraPanel) ? StatusCodes.Status400BadRequest :
             health.ObserveRender(report) ? StatusCodes.Status204NoContent : StatusCodes.Status409Conflict;
     }
 
@@ -146,7 +159,9 @@ internal sealed class PhysicalDisplayRequests(
     {
         try
         {
-            var feed = kind == DisplayFeedKind.Overview ? profile.Overview(collector, officeTemperaturePointId) : profile.Claude(collector);
+            var feed = kind == DisplayFeedKind.Overview
+                ? profile.Overview(collector, officeTemperaturePointId, contextualLayout)
+                : profile.Claude(collector);
             return feed is { Data.Length: <= MaxFeedBytes } ? feed : null;
         }
         catch (Exception error) when (error is JsonException or InvalidDataException or InvalidOperationException)

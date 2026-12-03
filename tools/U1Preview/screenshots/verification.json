@@ -1,0 +1,2081 @@
+{
+  "desktop": [
+    {
+      "layout": "a",
+      "scenario": "mid-print",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "contextual-panel",
+        "commits",
+        "openai"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": {
+        "x": 492.5,
+        "y": 619.203125,
+        "width": 460.5,
+        "height": 442.78125
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "a",
+      "scenario": "preparation",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "contextual-panel",
+        "commits",
+        "openai"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": {
+        "x": 492.5,
+        "y": 619.203125,
+        "width": 460.5,
+        "height": 442.78125
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "a",
+      "scenario": "bed-leveling",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "contextual-panel",
+        "commits",
+        "openai"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": {
+        "x": 492.5,
+        "y": 619.203125,
+        "width": 460.5,
+        "height": 442.78125
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "a",
+      "scenario": "flow-calibration",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "contextual-panel",
+        "commits",
+        "openai"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": {
+        "x": 492.5,
+        "y": 619.203125,
+        "width": 460.5,
+        "height": 442.78125
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "a",
+      "scenario": "long-name",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "contextual-panel",
+        "commits",
+        "openai"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": {
+        "x": 492.5,
+        "y": 619.203125,
+        "width": 460.5,
+        "height": 442.78125
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "a",
+      "scenario": "error",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "contextual-panel",
+        "commits",
+        "openai"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": {
+        "x": 492.5,
+        "y": 619.203125,
+        "width": 460.5,
+        "height": 442.78125
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "a",
+      "scenario": "extended-offline",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": null,
+      "titleClipped": false
+    },
+    {
+      "layout": "b",
+      "scenario": "mid-print",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 402.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 402.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 402.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "wakatime",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 300.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": {
+        "x": 1412,
+        "y": 96,
+        "width": 490,
+        "height": 965.984375
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "b",
+      "scenario": "preparation",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 402.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 402.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 402.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "wakatime",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 300.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": {
+        "x": 1412,
+        "y": 96,
+        "width": 490,
+        "height": 965.984375
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "b",
+      "scenario": "bed-leveling",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 402.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 402.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 402.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "wakatime",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 300.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": {
+        "x": 1412,
+        "y": 96,
+        "width": 490,
+        "height": 965.984375
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "b",
+      "scenario": "flow-calibration",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 402.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 402.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 402.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "wakatime",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 300.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": {
+        "x": 1412,
+        "y": 96,
+        "width": 490,
+        "height": 965.984375
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "b",
+      "scenario": "long-name",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 402.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 402.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 402.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "wakatime",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 300.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": {
+        "x": 1412,
+        "y": 96,
+        "width": 490,
+        "height": 965.984375
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "b",
+      "scenario": "error",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 402.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 402.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 402.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "wakatime",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 300.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 300.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": {
+        "x": 1412,
+        "y": 96,
+        "width": 490,
+        "height": 965.984375
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "b",
+      "scenario": "extended-offline",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": null,
+      "titleClipped": false
+    },
+    {
+      "layout": "c",
+      "scenario": "idle",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": null,
+      "titleClipped": false
+    },
+    {
+      "layout": "c",
+      "scenario": "preparation",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "bed-leveling",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "flow-calibration",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "early-print",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "mid-print",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "multi-tool",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "paused",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "finalizing",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "completed",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "cancelled",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "error",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "connection-loss",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "extended-offline",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 228.203125
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 266.78125
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 266.78125
+        }
+      ],
+      "printer": null,
+      "titleClipped": false
+    },
+    {
+      "layout": "c",
+      "scenario": "thumbnail-failure",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "missing-metadata",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "unknown-action",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "unavailable-eta",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    },
+    {
+      "layout": "c",
+      "scenario": "long-name",
+      "panels": [
+        "codex-capacity",
+        "claude-short",
+        "claude-long",
+        "codex-activity",
+        "wakatime",
+        "commits",
+        "openai",
+        "contextual-panel"
+      ],
+      "plots": [
+        {
+          "panel": "codex-capacity",
+          "width": 570.65625,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-short",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "claude-long",
+          "width": 570.671875,
+          "height": 105.0625
+        },
+        {
+          "panel": "codex-activity",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "wakatime",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "commits",
+          "width": 414.5,
+          "height": 146.9375
+        },
+        {
+          "panel": "openai",
+          "width": 414.5,
+          "height": 146.9375
+        }
+      ],
+      "printer": {
+        "x": 18,
+        "y": 774,
+        "width": 1884,
+        "height": 288
+      },
+      "titleClipped": true
+    }
+  ],
+  "receiver": [
+    {
+      "layout": "a",
+      "documentId": "ff95e73555968f49f35d7385530af656",
+      "launchId": "0123456789abcdef0123456789abcdef",
+      "sequence": 3,
+      "viewportWidth": 1920,
+      "viewportHeight": 1080,
+      "documentHeight": 1080,
+      "panels": 7,
+      "failedWidgets": 0,
+      "fit": {
+        "width": 1280,
+        "height": 720,
+        "pixelRatio": 1.5,
+        "scale": 0.6667
+      }
+    },
+    {
+      "layout": "b",
+      "documentId": "ff95e73555968f49f35d7385530af656",
+      "launchId": "0123456789abcdef0123456789abcdef",
+      "sequence": 6,
+      "viewportWidth": 1920,
+      "viewportHeight": 1080,
+      "documentHeight": 1080,
+      "panels": 8,
+      "contextualPanels": 1,
+      "failedWidgets": 0,
+      "fit": {
+        "width": 1280,
+        "height": 720,
+        "pixelRatio": 1.5,
+        "scale": 0.6667
+      }
+    },
+    {
+      "layout": "c",
+      "documentId": "ff95e73555968f49f35d7385530af656",
+      "launchId": "0123456789abcdef0123456789abcdef",
+      "sequence": 8,
+      "viewportWidth": 1920,
+      "viewportHeight": 1080,
+      "documentHeight": 1080,
+      "panels": 8,
+      "contextualPanels": 1,
+      "failedWidgets": 0,
+      "fit": {
+        "width": 1280,
+        "height": 720,
+        "pixelRatio": 1.5,
+        "scale": 0.6667
+      }
+    },
+    {
+      "layout": "c",
+      "scenario": "preparation",
+      "documentId": "ff95e73555968f49f35d7385530af656",
+      "launchId": "0123456789abcdef0123456789abcdef",
+      "sequence": 11,
+      "viewportWidth": 1920,
+      "viewportHeight": 1080,
+      "documentHeight": 1080,
+      "panels": 8,
+      "contextualPanels": 1,
+      "failedWidgets": 0,
+      "fit": {
+        "width": 1280,
+        "height": 720,
+        "pixelRatio": 1.5,
+        "scale": 0.6667
+      }
+    },
+    {
+      "layout": "c",
+      "scenario": "bed-leveling",
+      "documentId": "ff95e73555968f49f35d7385530af656",
+      "launchId": "0123456789abcdef0123456789abcdef",
+      "sequence": 13,
+      "viewportWidth": 1920,
+      "viewportHeight": 1080,
+      "documentHeight": 1080,
+      "panels": 8,
+      "contextualPanels": 1,
+      "failedWidgets": 0,
+      "fit": {
+        "width": 1280,
+        "height": 720,
+        "pixelRatio": 1.5,
+        "scale": 0.6667
+      }
+    },
+    {
+      "layout": "c",
+      "scenario": "flow-calibration",
+      "documentId": "ff95e73555968f49f35d7385530af656",
+      "launchId": "0123456789abcdef0123456789abcdef",
+      "sequence": 16,
+      "viewportWidth": 1920,
+      "viewportHeight": 1080,
+      "documentHeight": 1080,
+      "panels": 8,
+      "contextualPanels": 1,
+      "failedWidgets": 0,
+      "fit": {
+        "width": 1280,
+        "height": 720,
+        "pixelRatio": 1.5,
+        "scale": 0.6667
+      }
+    },
+    {
+      "layout": "c",
+      "scenario": "paused",
+      "documentId": "ff95e73555968f49f35d7385530af656",
+      "launchId": "0123456789abcdef0123456789abcdef",
+      "sequence": 18,
+      "viewportWidth": 1920,
+      "viewportHeight": 1080,
+      "documentHeight": 1080,
+      "panels": 8,
+      "contextualPanels": 1,
+      "failedWidgets": 0,
+      "fit": {
+        "width": 1280,
+        "height": 720,
+        "pixelRatio": 1.5,
+        "scale": 0.6667
+      }
+    },
+    {
+      "layout": "c",
+      "scenario": "finalizing",
+      "documentId": "ff95e73555968f49f35d7385530af656",
+      "launchId": "0123456789abcdef0123456789abcdef",
+      "sequence": 21,
+      "viewportWidth": 1920,
+      "viewportHeight": 1080,
+      "documentHeight": 1080,
+      "panels": 8,
+      "contextualPanels": 1,
+      "failedWidgets": 0,
+      "fit": {
+        "width": 1280,
+        "height": 720,
+        "pixelRatio": 1.5,
+        "scale": 0.6667
+      }
+    },
+    {
+      "layout": "c",
+      "scenario": "completed",
+      "documentId": "ff95e73555968f49f35d7385530af656",
+      "launchId": "0123456789abcdef0123456789abcdef",
+      "sequence": 23,
+      "viewportWidth": 1920,
+      "viewportHeight": 1080,
+      "documentHeight": 1080,
+      "panels": 8,
+      "contextualPanels": 1,
+      "failedWidgets": 0,
+      "fit": {
+        "width": 1280,
+        "height": 720,
+        "pixelRatio": 1.5,
+        "scale": 0.6667
+      }
+    },
+    {
+      "layout": "c",
+      "scenario": "error",
+      "documentId": "ff95e73555968f49f35d7385530af656",
+      "launchId": "0123456789abcdef0123456789abcdef",
+      "sequence": 26,
+      "viewportWidth": 1920,
+      "viewportHeight": 1080,
+      "documentHeight": 1080,
+      "panels": 8,
+      "contextualPanels": 1,
+      "failedWidgets": 0,
+      "fit": {
+        "width": 1280,
+        "height": 720,
+        "pixelRatio": 1.5,
+        "scale": 0.6667
+      }
+    },
+    {
+      "layout": "c",
+      "scenario": "connection-loss",
+      "documentId": "ff95e73555968f49f35d7385530af656",
+      "launchId": "0123456789abcdef0123456789abcdef",
+      "sequence": 28,
+      "viewportWidth": 1920,
+      "viewportHeight": 1080,
+      "documentHeight": 1080,
+      "panels": 8,
+      "contextualPanels": 1,
+      "failedWidgets": 0,
+      "fit": {
+        "width": 1280,
+        "height": 720,
+        "pixelRatio": 1.5,
+        "scale": 0.6667
+      }
+    }
+  ],
+  "browser": "Edg/158.0.4370.45",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+  "feedReads": {
+    "overview": 88,
+    "claude": 88
+  },
+  "checks": [
+    "Baseline and idle geometry",
+    "All fixture transitions in one desktop document",
+    "Built-in media error placeholder",
+    "Local stale and visibility expiry",
+    "Both feeds",
+    "Layout C retains all seven original widget widths",
+    "Receiver iframe fit and advancing heartbeat across layout C printer states",
+    "Receiver compatibility shims"
+  ]
+}

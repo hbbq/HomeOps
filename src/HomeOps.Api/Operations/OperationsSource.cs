@@ -4,6 +4,7 @@ internal interface IOperationsSource
 {
     string Key { get; }
     OperationsSourceOptions Options { get; }
+    int IntervalSeconds => Options.IntervalSeconds;
     Task<OperationsReading> ReadAsync(CancellationToken cancellationToken);
 }
 

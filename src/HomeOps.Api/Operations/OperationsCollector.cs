@@ -112,12 +112,12 @@ internal sealed class OperationsCollector(
 
     private async Task RunAsync(IOperationsSource source, CancellationToken stoppingToken)
     {
-        var delay = TimeSpan.FromSeconds(Math.Clamp(source.Options.IntervalSeconds, 1, 86_400));
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
                 await RefreshAsync(source, stoppingToken);
+                var delay = TimeSpan.FromSeconds(Math.Clamp(source.IntervalSeconds, 1, 86_400));
                 await Task.Delay(delay, clock, stoppingToken);
             }
         }

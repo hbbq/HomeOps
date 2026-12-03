@@ -70,6 +70,12 @@ internal sealed class PhysicalDisplayProfile
         int.TryParse(configuration["PhysicalDisplay:DeveloperOverview:OfficeTemperaturePointId"],
             NumberStyles.None, CultureInfo.InvariantCulture, out var pointId) && pointId > 0 ? pointId : null;
 
+    internal static string? DeveloperContextualLayout(IConfiguration configuration)
+    {
+        var layout = configuration["PhysicalDisplay:DeveloperOverview:ContextualLayout"];
+        return layout is "a" or "b" or "c" ? layout : null;
+    }
+
     internal IReadOnlyDictionary<string, PhysicalDisplayAsset> LoadAssets(IFileProvider files)
     {
         var assets = new Dictionary<string, PhysicalDisplayAsset>(StringComparer.Ordinal);
@@ -80,7 +86,7 @@ internal sealed class PhysicalDisplayProfile
         if (this == DeveloperOverview)
         {
             AddAssets(assets, files, OverviewDirectory, DeveloperSharedAssets);
-            AddAssets(assets, files, DeveloperBoardPath + "/", ["app.js", "styles.css"]);
+            AddAssets(assets, files, DeveloperBoardPath + "/", ["app.js", "styles.css", "contextual.js", "contextual.css"]);
             assets.Add(BoardPath, Html(ReplaceMarker(files, DeveloperPagePath, "<!-- physical display hooks -->", ReceiverHooks)));
             return assets;
         }
@@ -100,11 +106,12 @@ internal sealed class PhysicalDisplayProfile
         return assets;
     }
 
-    internal DisplayFeed Overview(OperationsCollector collector, int? officeTemperaturePointId = null)
+    internal DisplayFeed Overview(OperationsCollector collector, int? officeTemperaturePointId = null,
+        string? contextualLayout = null)
     {
         var snapshot = collector.OverviewSnapshot();
         var data = this == DeveloperOverview
-            ? DeveloperDisplayProjection.ProjectOverview(snapshot, officeTemperaturePointId)
+            ? DeveloperDisplayProjection.ProjectOverview(snapshot, officeTemperaturePointId, contextualLayout)
             : C2DisplayProjection.ProjectOverview(snapshot);
         return new(data, snapshot.ServerTime);
     }

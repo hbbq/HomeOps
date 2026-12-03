@@ -1,4 +1,5 @@
 import { el, num } from "../hybrid/ui.js";
+import { mountContextualPanels } from "./contextual.js";
 import { quotaCountdown, quotaMeter, quotaReference, quotaTone, quotaWindowChart } from "../overview/widgets-ai.js";
 import { claudeQuotaView } from "../overview/widgets-capacity-c2.js";
 import { linePlot } from "../overview/widgets-charts.js";
@@ -296,6 +297,7 @@ function run(board) {
   let claudeConnected = null;
   let offset = 0;
   let capacities = [];
+  const updateContextualPanels = mountContextualPanels(board);
 
   function drawPanel(id, render) {
     const panel = document.getElementById(id);
@@ -335,6 +337,7 @@ function run(board) {
     const now = Date.now() + offset;
     clock.textContent = clockFormat.format(now);
     clock.dateTime = new Date(now).toISOString();
+    updateContextualPanels(overview, connected, now);
     capacities.forEach(([envelope, limit], index) => {
       const panel = document.getElementById(capacityPanelIds[index]);
       if (panel.dataset.failed !== "true") drawPanel(panel.id, node => updateReset(node, envelope, limit, now));

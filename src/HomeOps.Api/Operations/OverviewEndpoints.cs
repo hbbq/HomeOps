@@ -1,5 +1,6 @@
 using System.Net;
 using HomeOps.Api.Displays.Physical;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace HomeOps.Api.Operations;
 
@@ -21,7 +22,8 @@ internal static class OverviewEndpoints
     {
         var path = context.Request.Path;
         if (path.StartsWithSegments(PhysicalDisplayProfile.DeveloperBoardPath) ||
-            path.StartsWithSegments(PhysicalDisplayProfile.DeveloperFeedPath))
+            path.StartsWithSegments(PhysicalDisplayProfile.DeveloperFeedPath) ||
+            path.StartsWithSegments(U1ThumbnailCache.PathPrefix.TrimEnd('/')))
         {
             return OperationsCenterExtensions.IsDirectLocalRequest(context);
         }
@@ -60,11 +62,24 @@ internal static class OverviewEndpoints
         }).ExcludeFromDescription();
 
         var officeTemperaturePointId = PhysicalDisplayProfile.OfficeTemperaturePointId(app.Configuration);
+        var contextualLayout = PhysicalDisplayProfile.DeveloperContextualLayout(app.Configuration);
         app.MapGet(PhysicalDisplayProfile.DeveloperFeedPath, (HttpContext context, OperationsCollector collector) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var feed = PhysicalDisplayProfile.DeveloperOverview.Overview(collector, officeTemperaturePointId);
+            var feed = PhysicalDisplayProfile.DeveloperOverview.Overview(collector, officeTemperaturePointId, contextualLayout);
             return Results.Bytes(feed.Data, "application/json; charset=utf-8");
+        }).ExcludeFromDescription();
+
+        app.MapGet(U1ThumbnailCache.PathPrefix + "{key}", (HttpContext context, U1ThumbnailCache cache) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            var target = context.Features.Get<IHttpRequestFeature>()?.RawTarget ?? "";
+            return DeveloperPrinterContext.ThumbnailToken(target) is { } token &&
+                cache.Get(token) is { } thumbnail
+                ? Results.Bytes(thumbnail.Content, thumbnail.ContentType)
+                : Results.NotFound();
         }).ExcludeFromDescription();
     }
 

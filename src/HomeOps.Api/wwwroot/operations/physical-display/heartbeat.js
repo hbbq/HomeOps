@@ -28,7 +28,8 @@
 
       request = new AbortController();
       const timeout = setTimeout(() => request.abort(), 3_000);
-      const panels = Array.from(board.querySelectorAll(".panel"));
+      const panels = Array.from(board.querySelectorAll(".panel:not([hidden])"));
+      const contextualPanels = panels.filter(panel => panel.dataset.contextualExtra === "true").length;
       const frame = window.frameElement;
       const bounds = frame?.getBoundingClientRect();
       const fit = bounds && bounds.width > 0 ? {
@@ -45,6 +46,7 @@
         viewportHeight: innerHeight,
         documentHeight: root.scrollHeight,
         panels: panels.length,
+        contextualPanels: contextualPanels || undefined,
         failedWidgets: panels.filter(panel => panel.dataset.failed === "true" || panel.querySelector("[data-failed=true]")).length,
         fit,
       });

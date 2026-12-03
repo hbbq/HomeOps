@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Developer Overview · U1 prototype review</title>
+  <style>
+    :root { color-scheme: dark; font: 16px system-ui, sans-serif; color: #e4edf3; background: #0b121a }
+    body { margin: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.15rem; padding: 1rem 1.25rem; border-bottom: 1px solid #263746 }
+    h1 { margin: 0; flex: 1; font-size: 1.25rem }
+    label { display: flex; align-items: center; gap: .45rem }
+    select, button { font: inherit; background: #111d28; color: inherit; border: 1px solid #526574; border-radius: .3rem; padding: .35rem .5rem }
+    a { color: #83b7f3 }
+    p { flex-basis: 100%; color: #abbfcc; margin: 0 }
+    iframe { display: block; border: 0; width: 100%; height: 100% }
+  </style>
+  <script defer src="/preview-controls.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Snapmaker U1 prototype review</h1>
+    <label>Layout <select id="layout"></select></label>
+    <label>Scenario <select id="scenario"></select></label>
+    <a href="/operations/developer-overview" target="_blank" rel="noopener">Open board</a>
+    <a href="/display" target="_blank" rel="noopener">Open receiver</a>
+    <p id="status" role="status">Loading fixture controls…</p>
+  </header>
+  <iframe title="Developer Overview fixture preview"></iframe>
+</body>
+</html>
