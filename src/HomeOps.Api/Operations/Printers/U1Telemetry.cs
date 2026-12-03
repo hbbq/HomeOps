@@ -15,7 +15,7 @@ internal sealed class U1Options : OperationsSourceOptions
     public int IdleIntervalSeconds { get; set; } = 25;
     public int NormalPreparationSeconds { get; set; } = 315;
     public int FlowPreparationSecondsPerHead { get; set; } = 210;
-    public int? BedLevelingPreparationSeconds { get; set; }
+    public int? BedLevelingPreparationSeconds { get; set; } = 405;
 }
 
 internal sealed record U1Telemetry(
