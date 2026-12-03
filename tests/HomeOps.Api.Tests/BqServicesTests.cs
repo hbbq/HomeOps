@@ -176,6 +176,81 @@ public sealed class BqServicesTests
         }
     }
 
+    [Theory]
+    [InlineData("application/json", 1, true, true, "ready")]
+    [InlineData("text/event-stream", 1, true, true, "ready")]
+    [InlineData("application/json", 2, true, true, "unready")]
+    [InlineData("application/json", 1, false, true, "unready")]
+    [InlineData("application/json", 1, true, false, "unready")]
+    public async Task McpReadinessRequiresMatchingInitializeResultAndVerifiedListener(string mediaType,
+        int responseId, bool initializeResult, bool includeErrorFreeResponse, string expected)
+    {
+        var registration = ReadMcpRegistration();
+        var evidence = BqServiceEvidence.Inspect(registration, new(Root, []), [LiveRoot]);
+        var result = initializeResult
+            ? """{"protocolVersion":"2025-03-26","serverInfo":{"name":"PrivateMailMCP","version":"1"},"capabilities":{}}"""
+            : "{}";
+        var error = includeErrorFreeResponse ? "" : ""","error":{"code":-32603,"message":"Failed"}""";
+        var json = $$"""{"jsonrpc":"2.0","id":{{responseId}},"result":{{result}}{{error}} }""";
+        var body = mediaType == "text/event-stream" ? $"event: message\r\ndata: {json}\r\n\r\n" : json;
+        var handler = new ProbeHandler(HttpStatusCode.OK, body, mediaType);
+        using var client = new HttpClient(handler);
+
+        var foreign = await BqServicesOperationsSource.ReadinessAsync(registration, evidence,
+            [new(125, 8000, "127.0.0.1")], client, CancellationToken.None);
+        Assert.Equal(("unready", false, "readinessOwnershipMismatch"), foreign);
+        Assert.Empty(handler.Methods);
+
+        var readiness = await BqServicesOperationsSource.ReadinessAsync(registration, evidence,
+            [new(Root.Pid, 8000, "127.0.0.1")], client, CancellationToken.None);
+        Assert.Equal(expected, readiness.Status);
+        Assert.Equal(new[] { HttpMethod.Post }, handler.Methods);
+        Assert.Equal(new[] { "application/json", "text/event-stream" }, handler.Accept.Order());
+        using var request = JsonDocument.Parse(Assert.IsType<string>(handler.Body));
+        Assert.Equal("initialize", request.RootElement.GetProperty("method").GetString());
+        Assert.Equal(1, request.RootElement.GetProperty("id").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("ping", "127.0.0.1", "application/json, text/event-stream")]
+    [InlineData("initialize", "example.test", "application/json, text/event-stream")]
+    [InlineData("initialize", "127.0.0.1", "text/html")]
+    public async Task UnsupportedMcpProbeConfigurationIsNeverSent(string method, string host, string accept)
+    {
+        var registration = ReadMcpRegistration(method, host, accept);
+        var evidence = BqServiceEvidence.Inspect(registration, new(Root, []), [LiveRoot]);
+        var handler = new ProbeHandler(HttpStatusCode.OK);
+        using var client = new HttpClient(handler);
+
+        var readiness = await BqServicesOperationsSource.ReadinessAsync(registration, evidence,
+            [new(Root.Pid, 8000, "127.0.0.1")], client, CancellationToken.None);
+        Assert.Equal(("unknown", null, "readinessProbeUnsupported"), readiness);
+        Assert.Empty(handler.Methods);
+    }
+
+    private static BqRegisteredService ReadMcpRegistration(string method = "initialize", string host = "127.0.0.1",
+        string accept = "application/json, text/event-stream")
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var body = $$"""
+                {"jsonrpc":"2.0","id":1,"method":"{{method}}","params":{
+                    "protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"bq-readiness","version":"1"} } }
+                """;
+            File.WriteAllText(path, $$"""
+                {"services":[{"name":"privatemail","executable":"dotnet.exe","match":"HomeOps",
+                    "readyUrl":"http://{{host}}:8000/mcp","port":8000,"readyMethod":"POST",
+                    "readyHeaders":{"Accept":"{{accept}}"},"readyJsonRpc":true,"readyBody":{{JsonSerializer.Serialize(body)}} }]}
+                """);
+            return Assert.Single(BqServiceEvidence.ReadRegistry(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void ExternalOddmintResourcesRequireUniqueListenerAndKnownBinary()
     {
@@ -294,14 +369,27 @@ public sealed class BqServicesTests
         new("homeops", expected, "configured", running, managing, readiness, readiness == "ready" ? true : null,
             running == true ? FirstStart : null, null, null, 0, null);
 
-    private sealed class ProbeHandler(HttpStatusCode status) : HttpMessageHandler
+    private sealed class ProbeHandler(HttpStatusCode status, string? content = null, string? mediaType = null)
+        : HttpMessageHandler
     {
         internal List<HttpMethod> Methods { get; } = [];
+        internal string? Body { get; private set; }
+        internal string[] Accept { get; private set; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
+            CancellationToken cancellationToken)
         {
             Methods.Add(request.Method);
-            return Task.FromResult(new HttpResponseMessage(status));
+            Accept = request.Headers.Accept.Select(header => header.ToString()).ToArray();
+            if (request.Content is not null)
+            {
+                Body = await request.Content.ReadAsStringAsync(cancellationToken);
+            }
+
+            return new HttpResponseMessage(status)
+            {
+                Content = content is null ? null : new StringContent(content, System.Text.Encoding.UTF8, mediaType)
+            };
         }
     }
 }

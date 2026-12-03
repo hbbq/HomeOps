@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Options;
 
 namespace HomeOps.Api.Operations;
@@ -155,8 +156,11 @@ internal sealed class BqServicesOperationsSource(
         {
             return ("unknown", null, null);
         }
-        if (service.ReadyUri is not { } endpoint ||
-            service.ReadyMethod is { } method && !method.Equals("GET", StringComparison.OrdinalIgnoreCase))
+        var mcp = service.McpReadiness;
+        var supportedMethod = mcp is not null
+            ? string.Equals(service.ReadyMethod, "POST", StringComparison.OrdinalIgnoreCase)
+            : service.ReadyMethod is null || service.ReadyMethod.Equals("GET", StringComparison.OrdinalIgnoreCase);
+        if (service.ReadyUri is not { } endpoint || !supportedMethod)
         {
             return ("unknown", null, "readinessProbeUnsupported");
         }
@@ -171,7 +175,7 @@ internal sealed class BqServicesOperationsSource(
                 return ("unready", false, "readinessListenerMissing");
         }
 
-        var ok = await ProbeAsync(client, endpoint, HttpMethod.Get, cancellationToken);
+        var ok = await ProbeAsync(client, endpoint, mcp is null ? HttpMethod.Get : HttpMethod.Post, cancellationToken, mcp);
         return ok ? ("ready", true, null) : ("unready", false, "readinessProbeFailed");
     }
 
@@ -228,17 +232,18 @@ internal sealed class BqServicesOperationsSource(
     }
 
     private static async Task<bool> ProbeAsync(HttpClient client, Uri endpoint, HttpMethod method,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, BqMcpReadiness? mcp = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(2));
         try
         {
             using var request = new HttpRequestMessage(method, endpoint);
+            mcp?.SetRequest(request);
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            return response.IsSuccessStatusCode;
+            return response.IsSuccessStatusCode && (mcp is null || await mcp.CheckResponseAsync(response.Content, timeout.Token));
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException ||
+        catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidDataException or JsonException ||
             exception is OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
             return false;

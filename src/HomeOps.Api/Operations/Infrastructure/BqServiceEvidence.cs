@@ -7,7 +7,8 @@ using System.Text.RegularExpressions;
 
 namespace HomeOps.Api.Operations;
 
-internal sealed record BqRegisteredService(string Name, string Executable, Regex Match, Uri? ReadyUri, string? ReadyMethod);
+internal sealed record BqRegisteredService(string Name, string Executable, Regex Match, Uri? ReadyUri,
+    string? ReadyMethod, BqMcpReadiness? McpReadiness = null);
 internal sealed record BqProcess(int Pid, int ParentPid, string Name, DateTimeOffset? Created,
     string? Executable, string? CommandLine);
 internal sealed record BqRecordedProcess(int Pid, DateTimeOffset Created, string Executable, string CommandLine);
@@ -133,6 +134,7 @@ internal static partial class BqServiceEvidence
                 RegexOptions.CultureInvariant, MatchTimeout);
             var method = OptionalText(service, "readyMethod");
             Uri? endpoint = null;
+            BqMcpReadiness? mcp = null;
             if (OptionalText(service, "readyUrl") is { } address)
             {
                 var port = OperationsJson.Required(service, "port", JsonValueKind.Number).GetInt32();
@@ -140,24 +142,23 @@ internal static partial class BqServiceEvidence
                 {
                     endpoint = candidate;
                 }
-                // Read only simple GET readiness. The manager also supports POST and
-                // custom headers and bodies, whose semantics are outside this observer.
-                if (endpoint is null || OptionalText(service, "readyBody") is not null ||
-                    service.TryGetProperty("readyHeaders", out var headers) && headers.ValueKind == JsonValueKind.Object ||
-                    service.TryGetProperty("readyJsonRpc", out var rpc) && rpc.ValueKind == JsonValueKind.True)
+                if (endpoint is not null && string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
+                {
+                    mcp = BqMcpReadiness.FromRegistration(service);
+                    if (mcp is null) method = "unsupported";
+                }
+                else if (endpoint is null || HasReadinessOptions(service) ||
+                    method is null && HasValue(service, "readyMethod"))
                 {
                     method = "unsupported";
                 }
             }
-            else if (new[] { "readyUrl", "readyMethod", "readyBody", "readyHeaders" }.Any(key =>
-                    service.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null) ||
-                service.TryGetProperty("readyJsonRpc", out var rpcWithoutEndpoint) &&
-                    rpcWithoutEndpoint.ValueKind is not (JsonValueKind.False or JsonValueKind.Null))
+            else if (HasValue(service, "readyUrl") || HasValue(service, "readyMethod") || HasReadinessOptions(service))
             {
                 // A malformed endpoint or orphaned probe settings cannot prove a probe was intentionally omitted.
                 method = "unsupported";
             }
-            return new BqRegisteredService(name, executable, match, endpoint, method);
+            return new BqRegisteredService(name, executable, match, endpoint, method, mcp);
         }).ToArray();
     }
 
@@ -318,6 +319,13 @@ internal static partial class BqServiceEvidence
 
     private static string? OptionalText(JsonElement root, string key) =>
         root.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static bool HasValue(JsonElement root, string key) =>
+        root.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null;
+
+    private static bool HasReadinessOptions(JsonElement service) =>
+        HasValue(service, "readyBody") || HasValue(service, "readyHeaders") ||
+        service.TryGetProperty("readyJsonRpc", out var rpc) && rpc.ValueKind is not (JsonValueKind.False or JsonValueKind.Null);
 
     private static FileStream OpenSmall(string path)
     {
