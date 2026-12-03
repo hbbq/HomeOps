@@ -77,7 +77,10 @@ internal sealed class U1OperationsSource(
         _failures = 0;
         ObserveJob(status, gap);
         if (_job is { TerminalAt: null, File: not null } job)
+        {
             await RefreshFileAsync(moonraker, job, status, budget - clock.GetElapsedTime(started), cancellationToken);
+            await RefreshPlanAsync(moonraker, job, status, budget - clock.GetElapsedTime(started), cancellationToken);
+        }
 
         var telemetry = Project(status, reliableDelta);
         _previous = status;
@@ -139,6 +142,11 @@ internal sealed class U1OperationsSource(
         {
             job.Metadata = null;
             job.ThumbnailToken = null;
+            job.Plan = null;
+            job.NextPlanAttempt = default;
+            job.PlanChecked = false;
+            job.PlanAttempts = 0;
+            job.NextMetadataAttempt = default;
         }
 
         if (job.Metadata?.ThumbnailIdentity(job.Id) is { } cached)
@@ -172,6 +180,29 @@ internal sealed class U1OperationsSource(
         }
     }
 
+    private static async Task RefreshPlanAsync(U1Moonraker moonraker, Job job, U1Status status, TimeSpan budget,
+        CancellationToken token)
+    {
+        if (job.PlanChecked || job.PlanAttempts >= 3 || job.Metadata is not { Size: { } size, Slicer: not null, EstimatedSeconds: > 0 } metadata ||
+            status.FileSize != size || status.File != job.File || status.ObservedAt < job.NextPlanAttempt ||
+            budget < TimeSpan.FromSeconds(1))
+            return;
+
+        job.NextPlanAttempt = status.ObservedAt + MetadataRetry;
+        job.PlanAttempts++;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+        request.CancelAfter(TimeSpan.FromMilliseconds(Math.Min(2800, budget.TotalMilliseconds - 350)));
+        try
+        {
+            job.Plan = await moonraker.ReadPlanAsync(metadata, request.Token);
+            job.PlanChecked = true;
+        }
+        catch (Exception error) when (IsReadFailure(error, token))
+        {
+            // Retry optional read-only file evidence on the next bounded interval.
+        }
+    }
+
     private U1Telemetry Project(U1Status status, TimeSpan? reliableDelta)
     {
         var job = _job;
@@ -183,12 +214,15 @@ internal sealed class U1OperationsSource(
         if (job is not null)
         {
             (state, activity, evidence) = JobStage(jobStatus, job, totalLayers);
+            if (state == "paused" && !job.ModelLayerSeen) job.PreparationPaused = true;
             if (job.TerminalAt is null)
             {
                 // Capture selected options early. Firmware can reset them during finalization.
                 if ((state == "preparing" || job.Calibration is null && state != "finalizing") &&
                     status.Calibration is { } options)
                     job.Calibration = MergeCalibration(job.Calibration, options);
+                if (status.FlowCalibrationHead is { } head)
+                    job.ObservedFlowCalibrationHeads.Add(head);
                 if (state == "preparing" && job.Stage == "preparing" && reliableDelta is { } delta)
                     job.PreparationSeconds = (job.PreparationSeconds ?? 0) + delta.TotalSeconds;
             }
@@ -196,10 +230,22 @@ internal sealed class U1OperationsSource(
             job.FinalizationSeen |= state == "finalizing";
         }
 
+        var plan = VerifiedPlan(jobStatus, job);
         var estimates = estimator.Estimate(new(jobStatus.ObservedAt, state, job?.ModelLayerSeen == true,
             job is not null ? jobStatus.JobElapsedSeconds : null, job?.PreparationSeconds,
             job?.Metadata?.EstimatedSeconds, job?.Metadata?.ObservedAt, job?.Metadata?.Slicer, jobStatus.DisplayProgress,
-            jobStatus.FileProgress, jobStatus.Layer, totalLayers, jobStatus.SpeedFactor));
+            jobStatus.FileProgress, jobStatus.Layer, totalLayers,
+            jobStatus.HasPreparationAction && state == "printing" ? null : jobStatus.SpeedFactor,
+            jobStatus.FilePosition is { } cursor ? plan?.ProgressAt(cursor) : null,
+            plan?.StartupProgress, job?.Calibration,
+            plan?.CallsAllPhysicalFlowHeads == true ? jobStatus.ApplicableFlowHeads : null,
+            job?.PreparationPaused != true));
+        if (job is not null)
+        {
+            if (state == "preparing") job.LastPreparationWork = estimates.TotalJobRemaining ?? estimates.PrintRemaining;
+            if (state == "paused" && estimates.PrintRemaining is null && !job.ModelLayerSeen && job.LastPreparationWork is { } work)
+                estimates = estimates with { PrintRemaining = work with { ObservedAt = status.ObservedAt } };
+        }
         var jobName = job?.File is { } file ? U1Json.SafeText(file.Split('/', '\\')[^1], 180) : null;
         return new(state, job?.Id, jobName, status.ObservedAt, job?.TerminalAt, activity,
             state == "preparing" ? status.PreparationProgress : null,
@@ -210,6 +256,7 @@ internal sealed class U1OperationsSource(
         {
             ConsecutiveActiveObservations = job?.ActiveObservations ?? 0,
             ActionCode = status.ActionCode,
+            ObservedFlowCalibrationHeads = job?.ObservedFlowCalibrationHeads.ToArray() ?? [],
             StageEvidence = evidence,
             KlippyState = status.KlippyState,
             LogicalTool = status.LogicalTool,
@@ -219,6 +266,9 @@ internal sealed class U1OperationsSource(
                 job.Metadata?.Layers is not null ? "fileMetadata" : null
         };
     }
+
+    private static U1M73Profile? VerifiedPlan(U1Status status, Job? job) =>
+        job is { Metadata.Size: { } size } && size == status.FileSize && job.File == status.File ? job.Plan : null;
 
     private static string NonJobState(U1Status status) =>
         status.KlippyState == "shutdown" ? "unknown" :
@@ -234,7 +284,11 @@ internal sealed class U1OperationsSource(
         if (status.Paused || status.State == "paused")
             return ("paused", status.Action, "printerPause");
 
-        // A final layer by itself is insufficient. Pair it with an end action or a matching file end cursor.
+        // The verified macro byte is stronger than the layer count, which can retain its last zero-based value.
+        if (job.ModelLayerSeen && VerifiedPlan(status, job)?.EndMacroByte is { } macro && status.FilePosition >= macro)
+            return ("finalizing", "Finishing print file", "verifiedEndMacro");
+
+        // Without a verified macro, pair the final layer with an end action or the metadata end cursor.
         if (job.ModelLayerSeen && totalLayers is > 0 && status.Layer >= totalLayers)
         {
             if (status.ActionCode == 135)
@@ -255,7 +309,7 @@ internal sealed class U1OperationsSource(
     private static U1Calibration MergeCalibration(U1Calibration? old, U1Calibration current) =>
         new(SelectedOption(old?.BedLeveling, current.BedLeveling),
             SelectedOption(old?.Flow, current.Flow), SelectedOption(old?.Shaper, current.Shaper),
-            current.FlowTools ?? old?.FlowTools);
+            current.Flow == true ? current.FlowTools : old?.FlowTools);
 
     private static bool? SelectedOption(bool? previous, bool? current) =>
         previous == true ? true : current ?? previous;
@@ -273,12 +327,19 @@ internal sealed class U1OperationsSource(
         internal bool FinalizationSeen { get; set; }
         internal string? Stage { get; set; }
         internal double? PreparationSeconds { get; set; }
+        internal bool PreparationPaused { get; set; }
         internal U1Calibration? Calibration { get; set; }
+        internal SortedSet<int> ObservedFlowCalibrationHeads { get; } = [];
         internal DateTimeOffset? TerminalAt { get; set; }
         internal string? Outcome { get; set; }
         internal U1Status? TerminalStatus { get; set; }
         internal U1FileMetadata? Metadata { get; set; }
         internal DateTimeOffset NextMetadataAttempt { get; set; }
+        internal U1M73Profile? Plan { get; set; }
+        internal DateTimeOffset NextPlanAttempt { get; set; }
+        internal bool PlanChecked { get; set; }
+        internal int PlanAttempts { get; set; }
+        internal U1Estimate<double>? LastPreparationWork { get; set; }
         internal string? ThumbnailToken { get; set; }
     }
 }

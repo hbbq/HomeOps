@@ -67,19 +67,23 @@ const tools = [
   { number: 4, temperature: 25, target: 0, state: "parked", material: null, color: null },
 ];
 const calibration = { bedLeveling: false, flow: false, shaper: false };
+const slicerSeconds = 5574;
 const printing = { state: "printing", activity: "Printing model", layer: 76, totalLayers: 164,
-  elapsed: 2874, progress: 0.46, progressSource: "slicerDisplay", prepared: 166 };
+  elapsed: 2874, progress: 0.46, progressSource: "m73FileCheckpoint", prepared: 166, forecast: true };
 const preparing = { state: "preparing", activity: "Checking print plate", layer: 0, totalLayers: 164,
   elapsed: 87, prepared: 87, tools: tools.map(tool => ({ ...tool, target: 0, state: "parked" })) };
 const cooling = tools.map(tool => ({ ...tool, target: 0, state: "parked" }));
 
 export const fixtures = {
   idle: { label: "Idle", visible: false },
-  preparation: { label: "Normal preparation", ...preparing },
+  preparation: { label: "Normal preparation", ...preparing, preparationAllowance: 315 },
   "bed-leveling": { label: "Optional bed leveling", ...preparing, activity: "Probing bed mesh",
-    elapsed: 144, prepared: 144, preparationProgress: 0.4, preparationProgressBasis: "Probe points", calibration: { bedLeveling: true } },
+    elapsed: 144, prepared: 144, preparationProgress: 0.4, preparationProgressBasis: "Probe points",
+    calibration: { bedLeveling: true }, uncertainty: "Bed leveling time unmeasured" },
   "flow-calibration": { label: "Optional flow calibration", ...preparing, activity: "Calibrating flow on head 2", elapsed: 177,
-    prepared: 177, calibration: { flow: true, flowTools: [false, true, false, false] } },
+    prepared: 177, calibration: { flow: true, flowTools: [false, true, false, false] }, preparationAllowance: 315 + 210 },
+  "unknown-flow-heads": { label: "Flow head count unconfirmed", ...preparing, activity: "Preparing print",
+    calibration: { flow: true, flowTools: [true, true, true, true] }, uncertainty: "Flow calibration heads unconfirmed" },
   "early-print": { label: "Early printing", ...printing, layer: 3, elapsed: 244, progress: 0.02 },
   "mid-print": { label: "Mid-print", ...printing },
   "multi-tool": { label: "Multi-tool printing", ...printing, activity: "Printing with head 2", layer: 119,
@@ -95,9 +99,9 @@ export const fixtures = {
   "connection-loss": { label: "Temporary printer connection loss", ...printing, stale: true },
   "extended-offline": { label: "Extended printer offline", visible: false },
   "thumbnail-failure": { label: "Thumbnail read failed", ...printing, brokenThumbnail: true },
-  "missing-metadata": { label: "Missing metadata or thumbnail", ...printing, noMetadata: true, totalLayers: null, progress: null },
+  "missing-metadata": { label: "Missing metadata or thumbnail", ...printing, noMetadata: true, totalLayers: null, progress: null, forecast: false },
   "unknown-action": { label: "Unknown machine action", ...preparing, state: "unknown", activity: "Unknown machine action (512)" },
-  "unavailable-eta": { label: "Unavailable ETA", ...printing, elapsed: 3374, layer: 88, progress: 0.53 },
+  "unavailable-eta": { label: "Unavailable ETA", ...printing, elapsed: 3374, layer: 88, progress: 0.53, forecast: false },
   "long-name": { label: "Long job name", ...printing,
     jobName: "Modular sensor enclosure for workshop ventilation · production housing, cable interface and interchangeable mounting brackets.gcode" },
   "lease-expiry": { label: "Local freshness and visibility expiry", ...printing, progress: 0.47, freshnessDuration: 2100, leaseDuration: 5500 },
@@ -114,6 +118,11 @@ export function overviewSnapshot(now, layout, scenario, stateChangedAt) {
   const observedAt = iso(obs);
   const metric = (value, scope, source, confidence = "observed") =>
     value == null ? null : { value, scope, source, confidence, observedAt };
+  const modelBudget = slicerSeconds * (1 - (fixture.progress ?? 0.03));
+  const estimatedJobRemaining = fixture.preparationAllowance
+    ? modelBudget + Math.max(0, fixture.preparationAllowance - fixture.elapsed)
+    : fixture.state === "printing" && fixture.forecast ? modelBudget : null;
+  const estimateSource = fixture.state === "preparing" ? "preparationAllowanceAndM73Plan" : "m73FileCheckpoint";
   return {
     ...base, contextualLayout: layout, contextualPanels: [{
       kind: "snapmaker-u1", priority: 100, freshness: fixture.stale ? "stale" : "fresh",
@@ -131,10 +140,13 @@ export function overviewSnapshot(now, layout, scenario, stateChangedAt) {
         estimates: {
           jobElapsed: metric(fixture.elapsed, "job", "printerTotalDuration"),
           preparationElapsed: metric(fixture.prepared, "preparation", "observedPreparation"),
-          slicerDuration: fixture.noMetadata ? null : metric(5574, "slicerPlan", "moonrakerFileMetadata", "provisional"),
+          slicerDuration: fixture.noMetadata ? null : metric(slicerSeconds, "slicerPlan", "moonrakerFileMetadata", "provisional"),
           modelProgress: metric(fixture.progress, "model", fixture.progressSource, "provisional"),
-          printRemaining: ["mid-print", "multi-tool", "lease-expiry"].includes(scenario) ? metric(5574 * (1 - fixture.progress), "slicerPlan", "slicerPlanFromDisplayProgress", "provisional") : null,
-          totalJobRemaining: null, completionTime: null,
+          printRemaining: fixture.state === "paused" ? metric(modelBudget, "slicerPlan", "m73FileCheckpoint", "provisional")
+            : fixture.uncertainty ? metric(modelBudget, "afterPreparation", "m73StartupCheckpoint", "provisional") : null,
+          totalJobRemaining: metric(estimatedJobRemaining, "job", estimateSource, "provisional"),
+          completionTime: metric(estimatedJobRemaining == null ? null : iso(obs + estimatedJobRemaining * 1000), "job", estimateSource, "provisional"),
+          uncertainty: fixture.uncertainty ?? null,
         },
       },
     }],

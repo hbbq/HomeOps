@@ -23,9 +23,9 @@ browser.on("error", error => { startError = error; });
 let page;
 
 const retainedIds = ["codex-capacity", "claude-short", "claude-long", "codex-activity", "wakatime", "commits", "openai"];
-const captures = new Set(["preparation", "bed-leveling", "flow-calibration", "multi-tool", "paused", "finalizing",
+const captures = new Set(["preparation", "bed-leveling", "flow-calibration", "unknown-flow-heads", "multi-tool", "paused", "finalizing",
   "completed", "cancelled", "error", "connection-loss", "missing-metadata", "unknown-action", "long-name", "early-print", "unavailable-eta"]);
-const receiverStates = ["preparation", "bed-leveling", "flow-calibration", "paused", "finalizing",
+const receiverStates = ["preparation", "bed-leveling", "flow-calibration", "unknown-flow-heads", "paused", "finalizing",
   "completed", "error", "connection-loss"];
 const launchId = "0123456789abcdef0123456789abcdef";
 const results = { desktop: [], receiver: [] };
@@ -163,6 +163,8 @@ try {
     const previousSequence = preview.reports.at(-1)?.sequence ?? 0;
     report = await observeReceiver(8, 1, previousSequence);
     assert.equal(report.documentId, receiverDocumentId);
+    if (["preparation", "unknown-flow-heads", "paused", "finalizing"].includes(scenario))
+      await screenshot("receiver-c-" + scenario);
     results.receiver.push({ layout: "c", scenario, ...report });
   }
   preview.setFixture("c", "extended-offline");
@@ -268,9 +270,14 @@ async function expectBoard(layout, scenario, physical) {
     if (!panel || current.layout !== layout || panel.state !== fixture.state || panel.activity !== fixture.activity ||
       panel.title !== (fixture.jobName ?? "Modular sensor enclosure.gcode").replace(/\.gcode$/i, "") ||
       panel.freshness !== (fixture.stale ? "stale" : "fresh") ||
+      (fixture.noMetadata && panel.hasImageSource) ||
       panel.thumbnail === Boolean(fixture.noMetadata || fixture.brokenThumbnail)) return null;
     if (fixture.preparationProgress != null && panel.progress !== String(fixture.preparationProgress * 100)) return null;
-    if (fixture.progress != null && panel.progress !== String(Math.floor(fixture.progress * 100))) return null;
+    if (fixture.progress != null) {
+      const progress = Math.round(fixture.progress * 100);
+      const percent = fixture.state === "completed" ? progress : Math.min(99, progress);
+      if (panel.progress !== String(percent)) return null;
+    }
     return current;
   }, physical ? 14_000 : 7_000);
 }
@@ -318,12 +325,15 @@ function assertBoard(current, layout, scenario) {
   if (fixture.stale) assert.match(current.printer.warning, /stale/i);
   for (const warning of fixture.warnings ?? []) assert.ok(current.printer.warning.includes(warning));
   if (fixture.calibration?.bedLeveling) assert.match(current.printer.calibration, /selected.*bed leveling/i);
-  if (fixture.calibration?.flow) assert.match(current.printer.calibration, /selected.*flow.*T2/i);
-  if (fixture.state === "printing") {
-    const remaining = ["mid-print", "multi-tool"].includes(scenario) ? /Slicer left.*≈/ : /Remaining.*Unavailable/;
-    assert.ok(current.printer.metrics.some(value => remaining.test(value)));
-    assert.ok(current.printer.metrics.some(value => /Est\. finish.*Unavailable/.test(value)));
-  }
+  if (fixture.calibration?.flow)
+    assert.match(current.printer.calibration, scenario === "unknown-flow-heads" ? /selected.*flow.*heads unconfirmed/i : /selected.*flow.*T2/i);
+  if (fixture.uncertainty) assert.ok(current.printer.calibration.includes(fixture.uncertainty), scenario);
+  const jobForecast = !fixture.stale && (fixture.preparationAllowance || fixture.state === "printing" && fixture.forecast);
+  const remaining = jobForecast ? /Job remaining.*≈/ : fixture.uncertainty ? /After prep.*≈/
+    : fixture.state === "paused" ? /Slicer left.*≈/ : /Remaining.*Unavailable/;
+  const finish = jobForecast ? /Est\. finish.*≈\s*\d{2}:\d{2}/ : /Est\. finish.*Unavailable/;
+  assert.ok(current.printer.metrics.some(value => remaining.test(value)), `${scenario}: ${current.printer.metrics}`);
+  assert.ok(current.printer.metrics.some(value => finish.test(value)), `${scenario}: ${current.printer.metrics}`);
 }
 
 function assertOriginalWidths(current, baseline) {

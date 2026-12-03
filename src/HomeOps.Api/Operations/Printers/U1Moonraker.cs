@@ -8,6 +8,7 @@ internal sealed class U1Moonraker(HttpClient client, Uri origin, string? apiKey)
 {
     internal const int MaxThumbnailBytes = 512 * 1024;
     internal const int MaxThumbnailDimension = 1024;
+    private const int MaxPlanBytes = 16 * 1024 * 1024;
     private const int MaxJsonBytes = 128 * 1024;
     internal static readonly string[] Extruders = ["extruder", "extruder1", "extruder2", "extruder3"];
 
@@ -17,7 +18,7 @@ internal sealed class U1Moonraker(HttpClient client, Uri origin, string? apiKey)
         ("virtual_sdcard", "is_active,progress,file_position,file_size"),
         ("display_status", "progress"),
         ("machine_state_manager", "main_state,action_code"),
-        ("print_task_config", "auto_bed_leveling,flow_calibrate,flow_calib_extruders,shaper_calibrate,filament_type,filament_color_rgba,filament_exist"),
+        ("print_task_config", "auto_bed_leveling,flow_calibrate,flow_calib_extruders,shaper_calibrate,filament_type,filament_color_rgba,filament_exist,extruders_used,auto_replenish_filament,extruders_replenished"),
         ("bed_mesh", "progress"),
         ("pause_resume", "is_paused"),
         ("toolhead", "extruder"),
@@ -60,16 +61,39 @@ internal sealed class U1Moonraker(HttpClient client, Uri origin, string? apiKey)
         ReadJsonAsync("/server/files/metadata?filename=" + Uri.EscapeDataString(file), token);
 
     internal Task<byte[]> ThumbnailAsync(string path, CancellationToken token) =>
-        ReadBytesAsync("/server/files/gcodes/" + path, "image/png", MaxThumbnailBytes, token);
+        ReadBytesAsync("/server/files/gcodes/" + path, ["image/png"], MaxThumbnailBytes, token);
+
+    internal async Task<U1M73Profile?> ReadPlanAsync(U1FileMetadata metadata, CancellationToken token)
+    {
+        if (metadata.Slicer is not ("SnapmakerOrca" or "OrcaSlicer") || metadata.EstimatedSeconds is not > 0 ||
+            metadata.Size is not (> 0 and <= MaxPlanBytes) || metadata.Modified is null && metadata.Uuid is null ||
+            MediaPath(metadata.File) is not { } file || !file.EndsWith(".gcode", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var path = string.Join("/", file.Split('/').Select(Uri.EscapeDataString));
+        var bytes = await ReadBytesAsync("/server/files/gcodes/" + path,
+            ["application/octet-stream", "application/x-gcode", "text/x-gcode", "text/plain"],
+            (int)metadata.Size.Value, token);
+        if (bytes.Length != metadata.Size)
+            throw new InvalidDataException("Moonraker G-code did not match the job file size.");
+
+        var confirmed = U1FileMetadata.Read(await MetadataAsync(file, token), file, metadata.ObservedAt);
+        if (confirmed.Size != metadata.Size || confirmed.Modified != metadata.Modified || confirmed.Uuid != metadata.Uuid ||
+            confirmed.Slicer != metadata.Slicer || confirmed.EstimatedSeconds != metadata.EstimatedSeconds ||
+            confirmed.EndByte != metadata.EndByte || confirmed.Layers != metadata.Layers)
+            throw new InvalidDataException("Moonraker G-code metadata changed during the read.");
+
+        return U1M73Profile.Read(bytes);
+    }
 
     private async Task<JsonElement> ReadJsonAsync(string path, CancellationToken token)
     {
-        var bytes = await ReadBytesAsync(path, "application/json", MaxJsonBytes, token);
+        var bytes = await ReadBytesAsync(path, ["application/json"], MaxJsonBytes, token);
         using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 });
         return OperationsJson.Required(document.RootElement, "result", JsonValueKind.Object).Clone();
     }
 
-    private async Task<byte[]> ReadBytesAsync(string path, string mediaType, int limit, CancellationToken token)
+    private async Task<byte[]> ReadBytesAsync(string path, string[] mediaTypes, int limit, CancellationToken token)
     {
         var uri = new Uri(origin, path);
         if (!string.Equals(uri.GetLeftPart(UriPartial.Authority), origin.GetLeftPart(UriPartial.Authority),
@@ -77,13 +101,14 @@ internal sealed class U1Moonraker(HttpClient client, Uri origin, string? apiKey)
             throw new InvalidDataException("Moonraker URI left the configured origin.");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(mediaType));
+        foreach (var mediaType in mediaTypes)
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(mediaType));
         if (!string.IsNullOrEmpty(apiKey))
             request.Headers.Add("X-Api-Key", apiKey);
 
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();
-        if (!string.Equals(response.Content.Headers.ContentType?.MediaType, mediaType, StringComparison.OrdinalIgnoreCase) ||
+        if (!mediaTypes.Contains(response.Content.Headers.ContentType?.MediaType, StringComparer.OrdinalIgnoreCase) ||
             response.Content.Headers.ContentLength > limit)
             throw new InvalidDataException("Moonraker response violated the type or size limit.");
 

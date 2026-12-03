@@ -21,8 +21,8 @@ const text = value => typeof value === "string" ? value.trim() : "";
 function duration(seconds, approximate = false) {
   if (!nonnegative(seconds)) return absent;
   if (seconds === 0) return "0 min";
-  if (seconds < 60) return "<1 min";
-  const minutes = approximate && seconds >= 600 ? Math.round(seconds / 300) * 5 : Math.floor(seconds / 60);
+  if (seconds < 60) return approximate ? "≈ <1 min" : "<1 min";
+  const minutes = approximate ? Math.round(seconds / 60) : Math.floor(seconds / 60);
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   const time = hours ? hours + "h" + (rest ? " " + rest + "m" : "") : minutes + " min";
@@ -32,7 +32,7 @@ function duration(seconds, approximate = false) {
 function finish(value, now) {
   const ms = instant(value);
   if (!Number.isFinite(ms) || ms < now) return absent;
-  const rounded = Math.round(ms / 300_000) * 300_000;
+  const rounded = Math.round(ms / 60_000) * 60_000;
   return "≈ " + finishFormat.format(rounded) + (finishDayFormat.format(now) === finishDayFormat.format(rounded) ? "" : " " + finishDayFormat.format(rounded));
 }
 
@@ -50,14 +50,24 @@ function activeForecast(metric, now) {
 
 export function printerForecasts(content, stale, now) {
   const reading = content.estimates ?? {};
-  const printing = content.state === "printing" && !stale;
-  const total = printing ? activeForecast(reading.totalJobRemaining, now) : null;
-  const print = printing ? activeForecast(reading.printRemaining, now) : null;
-  const completion = printing ? activeForecast(reading.completionTime, now) : null;
-  const label = nonnegative(total) ? "Job remaining" : nonnegative(print)
-    ? reading.printRemaining.scope === "slicerPlan" ? "Slicer left" : "Print remaining"
+  const preparing = content.state === "preparing";
+  const active = !stale && (preparing || content.state === "printing");
+  const showWork = active || (!stale && content.state === "paused");
+  const total = active ? activeForecast(reading.totalJobRemaining, now) : null;
+  const print = showWork ? activeForecast(reading.printRemaining, now) : null;
+  const hasTotal = nonnegative(total) && total > 0;
+  const hasPrint = nonnegative(print) && print > 0;
+  const completion = hasTotal ? activeForecast(reading.completionTime, now) : null;
+  const scope = reading.printRemaining?.scope;
+  const label = hasTotal || (hasPrint && scope === "job") ? "Job remaining" : hasPrint
+    ? scope === "afterPreparation" ? "After prep" : scope === "slicerPlan" ? "Slicer left" : "Print remaining"
     : "Remaining";
-  return { label, remaining: duration(nonnegative(total) ? total : print, true), finish: finish(completion, now) };
+  return {
+    label,
+    remaining: duration(hasTotal ? total : hasPrint ? print : null, true),
+    finish: finish(completion, now),
+    uncertainty: preparing && !stale && !hasTotal ? text(reading.uncertainty) : "",
+  };
 }
 
 function layers(current, total) {
@@ -66,16 +76,26 @@ function layers(current, total) {
   return (known(current) ? current : absent) + " / " + (known(total) ? total : absent);
 }
 
-function calibration(selection) {
+export function printerCalibration(content) {
+  const observed = Array.isArray(content.observedFlowCalibrationHeads) ? content.observedFlowCalibrationHeads : [];
+  const heads = observed.filter(head => Number.isInteger(head) && head >= 1 && head <= 4).map(head => "T" + head);
+  const history = heads.length ? "Flow observed on " + heads.join(", ") : "";
+  if (content.state !== "preparing") return content.state === "printing" ? history : "";
+
+  const selection = content.selectedCalibration;
   const options = [["bedLeveling", "Bed leveling"], ["flow", "Flow"], ["shaper", "Input shaping"]];
   const selected = options.filter(([key]) => selection?.[key] === true).map(([, label]) => label);
-  if (selection?.flow === true && Array.isArray(selection.flowTools)) {
-    const tools = selection.flowTools.map((enabled, index) => enabled === true ? "T" + (index + 1) : null).slice(0, 4).filter(Boolean);
-    if (tools.length) selected[selected.indexOf("Flow")] = "Flow (" + tools.join(", ") + ")";
+  if (selection?.flow === true) {
+    const mask = selection.flowTools;
+    const tools = Array.isArray(mask) && mask.length === 4 && mask.includes(false) &&
+      mask.every(value => typeof value === "boolean")
+      ? mask.flatMap((enabled, index) => enabled ? ["T" + (index + 1)] : []) : [];
+    selected[selected.indexOf("Flow")] = "Flow (" + (tools.join(", ") || "heads unconfirmed") + ")";
   }
-  if (selected.length) return "Selected · " + selected.join(" · ");
-  if (options.every(([key]) => selection?.[key] === false)) return "No optional calibration selected";
-  return "Calibration selections unavailable";
+  const request = selected.length ? "Selected · " + selected.join(" · ")
+    : options.every(([key]) => selection?.[key] === false) ? "No optional calibration selected"
+    : "Calibration selections unavailable";
+  return history ? request + " · " + history : request;
 }
 
 function temperature(value) {
@@ -116,8 +136,10 @@ function progress(content) {
   }
   const model = content.estimates?.modelProgress;
   if (content.state !== "preparing" && fraction(model?.value)) {
-    const label = model.source === "layerFraction" ? "By layer" : model.source === "slicerDisplay" ? "Slicer progress" : "Model progress";
-    return { value: model.value, label, approximate: model.confidence === "provisional" };
+    const label = model.source === "layerFraction" ? "By layer"
+      : model.source === "m73FileCheckpoint" || model.source === "slicerDisplay" ? "Slicer progress" : "Model progress";
+    const value = content.state === "completed" ? model.value : Math.min(model.value, .99);
+    return { value, label, approximate: model.confidence === "provisional" };
   }
   return null;
 }
@@ -186,16 +208,13 @@ function createPrinterView() {
       if (url) picture.src = url;
       else picture.removeAttribute("src");
     }
-    const preparing = content.state === "preparing";
     const readings = content.estimates ?? {};
-    options.textContent = preparing ? calibration(content.selectedCalibration) : "";
+    options.textContent = [printerCalibration(content), forecast.uncertainty].filter(Boolean).join(" · ");
     options.title = options.textContent;
     detail.replaceChildren(renderProgress(progress(content), content.state));
     metrics.replaceChildren(
-      preparing ? measure("Prep observed", duration(readings.preparationElapsed?.value))
-        : measure(forecast.label, forecast.remaining),
-      preparing ? measure("Slicer plan", duration(readings.slicerDuration?.value, true))
-        : measure("Est. finish", forecast.finish),
+      measure(forecast.label, forecast.remaining),
+      measure("Est. finish", forecast.finish),
       measure(stale ? "Last layers" : "Layers", layers(content.layer, content.totalLayers)),
       measure(stale ? "Last elapsed" : "Job elapsed", duration(readings.jobElapsed?.value)),
     );
@@ -265,7 +284,8 @@ export function mountContextualPanels(board) {
     const forecast = printerForecasts(item.content, stale, now);
     const changed = item !== last.item || layout !== last.layout || stale !== last.stale;
     if (changed || forecast.label !== last.forecast?.label ||
-      forecast.remaining !== last.forecast?.remaining || forecast.finish !== last.forecast?.finish)
+      forecast.remaining !== last.forecast?.remaining || forecast.finish !== last.forecast?.finish ||
+      forecast.uncertainty !== last.forecast?.uncertainty)
       current.render(item.content, stale, forecast);
     if (changed || stale && age !== last.age)
       current.renderWarning(item.content, stale, age);

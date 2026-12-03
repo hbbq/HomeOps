@@ -23,7 +23,8 @@ internal static class DeveloperPrinterContext
             {
                 printer.State, printer.RunId, printer.JobName, printer.ObservedAt, printer.TerminalAt,
                 printer.Activity, printer.PreparationProgress, printer.PreparationProgressBasis,
-                printer.SelectedCalibration, printer.Layer, printer.TotalLayers, printer.Tools, printer.Bed,
+                printer.SelectedCalibration, printer.ObservedFlowCalibrationHeads,
+                printer.Layer, printer.TotalLayers, printer.Tools, printer.Bed,
                 printer.Warnings, printer.ThumbnailUrl, printer.Estimates
             });
     }

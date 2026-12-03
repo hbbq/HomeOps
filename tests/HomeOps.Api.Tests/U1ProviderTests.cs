@@ -12,6 +12,59 @@ public sealed class U1ProviderTests
 {
     private static readonly byte[] Png =
         Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVxkAAAAASUVORK5CYII=");
+    private const string EtaPlan = "M73 P0 R16\nSM_PRINT_FLOW_CALIBRATE EXTRUDER=0\nSM_PRINT_FLOW_CALIBRATE EXTRUDER=1\n" +
+        "SM_PRINT_FLOW_CALIBRATE EXTRUDER=2\nSM_PRINT_FLOW_CALIBRATE EXTRUDER=3\nM73 P3 R16\n" +
+        "SET_PRINT_STATS_INFO CURRENT_LAYER=1\nM73 P50 R8\n; end of model\nPRINT_END\nM73 P100 R0\n;";
+
+    [Theory]
+    [InlineData(false, false, true, null, 1275)]
+    [InlineData(true, false, true, null, 1485)]
+    [InlineData(true, false, false, null, null)]
+    [InlineData(false, true, true, null, null)]
+    [InlineData(false, true, true, 60, 1335)]
+    public async Task PreparationReplacesModeledStartupAndRequiresApplicableCalibrationEvidence(
+        bool flow, bool bed, bool hasRouting, int? bedAllowance, int? expected)
+    {
+        var fixture = new Fixture(fullEstimator: true);
+        fixture.Options.BedLevelingPreparationSeconds = bedAllowance;
+        fixture.Transport.Plan = Encoding.UTF8.GetBytes(EtaPlan.PadRight(10_000));
+        var config = new { flow_calibrate = flow, auto_bed_leveling = bed, shaper_calibrate = false,
+            flow_calib_extruders = new[] { true, true, true, true }, extruders_used = new[] { false, false, true, false },
+            auto_replenish_filament = true, extruders_replenished = hasRouting ? new[] { 0, 1, 2, 3 } : null };
+        var prep = await fixture.Read("printing", layer: 0, duration: 10, position: 15, config: config);
+        Assert.Null(prep.SelectedCalibration?.FlowTools);
+        Assert.Equal(expected, prep.Estimates.TotalJobRemaining?.Value);
+        Assert.Equal(970, prep.Estimates.PrintRemaining?.Value);
+        Assert.Equal(expected is null, prep.Estimates.CompletionTime is null);
+        Assert.Equal(expected is null, prep.Estimates.Uncertainty is not null);
+    }
+
+    [Fact]
+    public async Task VerifiedCursorOwnsModelEtaThroughPauseResumeAndFinalization()
+    {
+        var fixture = new Fixture(fullEstimator: true);
+        fixture.Transport.Plan = Encoding.UTF8.GetBytes(EtaPlan.PadRight(10_000));
+        var end = EtaPlan.IndexOf("PRINT_END", StringComparison.Ordinal);
+        var model = await fixture.Read("printing", layer: 4, duration: 500, position: end - 1);
+        Assert.Equal(500, model.Estimates.TotalJobRemaining?.Value);
+        Assert.Equal("m73FileCheckpoint", model.Estimates.TotalJobRemaining?.Source);
+        var pause = await fixture.Read("paused", layer: 4, duration: 502, position: end - 1);
+        Assert.Equal(500, pause.Estimates.PrintRemaining?.Value);
+        Assert.Null(pause.Estimates.CompletionTime);
+        var fast = await fixture.Read("printing", layer: 4, duration: 506, position: end - 1, speed: 1.2);
+        Assert.Null(fast.Estimates.PrintRemaining);
+        var resume = await fixture.Read("printing", layer: 4, duration: 510, position: end - 1);
+        Assert.Equal(500, resume.Estimates.TotalJobRemaining?.Value);
+        var finishing = await fixture.Read("printing", layer: 9, duration: 800, position: end);
+        Assert.Equal("finalizing", finishing.State);
+        Assert.Null(finishing.Estimates.CompletionTime);
+        Assert.Null(finishing.Estimates.PrintRemaining);
+        var complete = await fixture.Read("complete", layer: 10, duration: 815, position: 10_000);
+        Assert.Equal("completed", complete.State);
+        Assert.Null(complete.Estimates.TotalJobRemaining);
+        Assert.Equal(2, fixture.Transport.Requests.Count(path => path.StartsWith("/server/files/metadata", StringComparison.Ordinal)));
+        Assert.Single(fixture.Transport.Requests.Where(path => path == "/server/files/gcodes/widgets/case.gcode"));
+    }
 
     [Fact]
     public async Task DisabledAndMisconfiguredSourcesMakeNoRequests()
@@ -60,7 +113,7 @@ public sealed class U1ProviderTests
         Assert.Equal(5, mesh.Estimates.PreparationElapsed?.Value);
         Assert.Equal(2, mesh.ConsecutiveActiveObservations);
         var flow = await fixture.Read("printing", layer: 0, action: 322);
-        Assert.Equal("Calibrating flow on head 3", flow.Activity);
+        Assert.Equal("Calibrating flow on T3", flow.Activity);
         Assert.Null(flow.PreparationProgress);
 
         var printing = await fixture.Read("printing", layer: 5, action: 0);
@@ -101,7 +154,68 @@ public sealed class U1ProviderTests
         Assert.Equal("idle", reset.State);
         Assert.Null(reset.RunId);
         Assert.Single(fixture.Transport.Requests.Where(path => path.StartsWith("/server/files/metadata", StringComparison.Ordinal)));
-        Assert.Single(fixture.Transport.Requests.Where(path => path.StartsWith("/server/files/gcodes/", StringComparison.Ordinal)));
+        Assert.Single(fixture.Transport.Requests.Where(path => path.EndsWith(".png", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task DefaultFlowMaskDoesNotIdentifySelectedHeadsAndActionsStayWithTheirJob()
+    {
+        var fixture = new Fixture();
+        var defaultMask = new[] { true, true, true, true };
+        var used = new[] { false, false, true, false };
+        var noFlow = new { flow_calibrate = false, flow_calib_extruders = defaultMask, extruders_used = used };
+        var flow = new { flow_calibrate = true, flow_calib_extruders = defaultMask,
+            extruders_used = used, extruder_map_table = new[] { 2, 1, 2, 3 } };
+
+        var control = await fixture.Read("printing", layer: 0, config: noFlow);
+        Assert.False(control.SelectedCalibration?.Flow);
+        Assert.Null(control.SelectedCalibration?.FlowTools);
+        Assert.Empty(control.ObservedFlowCalibrationHeads);
+        await fixture.Read("complete", config: noFlow);
+
+        var preparing = await fixture.Read("printing", layer: 0, action: 136, config: flow);
+        Assert.True(preparing.SelectedCalibration?.Flow);
+        Assert.Null(preparing.SelectedCalibration?.FlowTools);
+        Assert.Empty(preparing.ObservedFlowCalibrationHeads);
+
+        var calibration = await fixture.Read("printing", layer: 0, action: 322, config: flow);
+        Assert.Equal("Calibrating flow on T3", calibration.Activity);
+        Assert.Null(calibration.SelectedCalibration?.FlowTools);
+        Assert.Equal(new[] { 3 }, calibration.ObservedFlowCalibrationHeads);
+        await fixture.Read("printing", layer: 0, action: 322, config: flow);
+
+        var priming = await fixture.Read("printing", layer: 0, action: 134, config: flow);
+        Assert.Equal("Priming nozzle", priming.Activity);
+        Assert.Equal(new[] { 3 }, priming.ObservedFlowCalibrationHeads);
+        var printing = await fixture.Read("printing", layer: 1, config: flow);
+        Assert.Equal("printing", printing.State);
+        Assert.Equal(new[] { 3 }, printing.ObservedFlowCalibrationHeads);
+        await fixture.Read("complete", layer: 10, config: noFlow);
+
+        var next = await fixture.Read("printing", layer: 0, config: noFlow);
+        Assert.False(next.SelectedCalibration?.Flow);
+        Assert.Empty(next.ObservedFlowCalibrationHeads);
+    }
+
+    [Fact]
+    public async Task CompleteSubsetIsReportedAndAnAmbiguousEnabledMaskWithdrawsIt()
+    {
+        var fixture = new Fixture();
+        var explicitMask = new[] { true, false, true, false };
+        var selection = await fixture.Read("printing", layer: 0);
+        Assert.Equal(explicitMask.Select(selected => (bool?)selected), selection.SelectedCalibration?.FlowTools);
+        Assert.Empty(selection.ObservedFlowCalibrationHeads);
+
+        foreach (var mask in new object?[] { null, new[] { true, false, true },
+                     new bool?[] { true, false, true, null }, new[] { false, false, false, false },
+                     new[] { true, true, true, true } })
+        {
+            var sample = await fixture.Read("printing", layer: 0, action: 323,
+                config: new { flow_calibrate = true, flow_calib_extruders = mask });
+            Assert.True(sample.SelectedCalibration?.Flow);
+            Assert.Null(sample.SelectedCalibration?.FlowTools);
+            Assert.Equal(new[] { 4 }, sample.ObservedFlowCalibrationHeads);
+        }
     }
 
     [Theory]
@@ -139,7 +253,7 @@ public sealed class U1ProviderTests
         Assert.NotEqual(repeat.RunId, replacement.RunId);
         Assert.NotEqual(first.ThumbnailUrl, replacement.ThumbnailUrl);
         Assert.Equal(3, fixture.Transport.Requests.Count(path => path.StartsWith("/server/files/metadata", StringComparison.Ordinal)));
-        Assert.Equal(2, fixture.Transport.Requests.Count(path => path.StartsWith("/server/files/gcodes/", StringComparison.Ordinal)));
+        Assert.Equal(2, fixture.Transport.Requests.Count(path => path.EndsWith(".png", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -225,7 +339,7 @@ public sealed class U1ProviderTests
         var malicious = await fixture.Read("printing", layer: 0);
         Assert.NotNull(malicious.Estimates.SlicerDuration);
         Assert.Null(malicious.ThumbnailUrl);
-        Assert.DoesNotContain(fixture.Transport.Requests, path => path.StartsWith("/server/files/gcodes/", StringComparison.Ordinal));
+        Assert.DoesNotContain(fixture.Transport.Requests, path => path.EndsWith(".png", StringComparison.Ordinal));
 
         fixture.Transport.ThumbnailPath = ".thumbs/widgets/case-96x96.png";
         fixture.Transport.MediaStatus = HttpStatusCode.Redirect;
@@ -234,7 +348,7 @@ public sealed class U1ProviderTests
         Assert.Equal("printing", badMedia.State);
         Assert.Null(badMedia.ThumbnailUrl);
         Assert.NotNull(badMedia.Estimates.SlicerDuration);
-        Assert.Single(fixture.Transport.Requests.Where(path => path.StartsWith("/server/files/gcodes/", StringComparison.Ordinal)));
+        Assert.Single(fixture.Transport.Requests.Where(path => path.EndsWith(".png", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -283,21 +397,24 @@ public sealed class U1ProviderTests
         internal readonly U1OperationsSource Source;
         private int _eventTime = 500;
 
-        internal Fixture()
+        internal Fixture(bool fullEstimator = false)
         {
-            Source = new(Transport, Microsoft.Extensions.Options.Options.Create(new OperationsOptions { SnapmakerU1 = Options }),
-                Clock, new ProvisionalU1Estimator(), new U1ThumbnailCache(Clock));
+            var options = Microsoft.Extensions.Options.Options.Create(new OperationsOptions { SnapmakerU1 = Options });
+            Source = new(Transport, options, Clock,
+                fullEstimator ? new U1FullJobEstimator(options) : new ProvisionalU1Estimator(), new U1ThumbnailCache(Clock));
         }
 
         internal async Task<U1Telemetry> Read(string state, int? layer = null, int action = 0, double duration = 10,
-            long position = 100, int advanceSeconds = 5, int? eventTime = null, string? file = null, bool missingLayers = false)
+            long position = 100, int advanceSeconds = 5, int? eventTime = null, string? file = null,
+            bool missingLayers = false, object? config = null, double speed = 1)
         {
-            Set(state, layer, action, duration, position, advanceSeconds, eventTime, file, missingLayers);
+            Set(state, layer, action, duration, position, advanceSeconds, eventTime, file, missingLayers, config, speed);
             return Assert.IsType<U1Telemetry>((await Source.ReadAsync(default)).Data);
         }
 
         internal void Set(string state, int? layer = null, int action = 0, double duration = 10,
-            long position = 100, int advanceSeconds = 5, int? eventTime = null, string? file = null, bool missingLayers = false)
+            long position = 100, int advanceSeconds = 5, int? eventTime = null, string? file = null,
+            bool missingLayers = false, object? config = null, double speed = 1)
         {
             Clock.Advance(advanceSeconds);
             _eventTime = eventTime ?? _eventTime + advanceSeconds;
@@ -315,14 +432,14 @@ public sealed class U1ProviderTests
                             file_position = position, file_size = 10_000 },
                         display_status = new { progress = .36 },
                         machine_state_manager = new { main_state = state is "printing" or "paused" ? 1 : 0, action_code = action },
-                        print_task_config = new { auto_bed_leveling = true, flow_calibrate = true,
+                        print_task_config = config ?? new { auto_bed_leveling = true, flow_calibrate = true,
                             flow_calib_extruders = new[] { true, false, true, false }, shaper_calibrate = false },
                         bed_mesh = new { progress = new { total_points = 20, current_point = 5,
                             preheat_total_duration = 60, preheat_remaining_time = 30 } },
                         pause_resume = new { is_paused = state == "paused" },
                         toolhead = new { extruder = "extruder" },
                         webhooks = new { state = "ready" },
-                        gcode_move = new { speed_factor = 1 },
+                        gcode_move = new { speed_factor = speed },
                         extruder = new { temperature = 200, target = 215, state = layer > 0 ? "ACTIVATE" : "PARKED" },
                         filament_detect = new { info = new[] { new { VENDOR = "Maker", MAIN_TYPE = "PLA", ARGB_COLOR = 0xFF34AB12u } } }
                     }
@@ -341,6 +458,7 @@ public sealed class U1ProviderTests
         internal bool Fault { get; set; }
         internal HttpStatusCode MetadataStatus { get; set; } = HttpStatusCode.OK;
         internal HttpStatusCode MediaStatus { get; set; } = HttpStatusCode.OK;
+        internal byte[]? Plan { get; set; }
 
         public HttpClient CreateClient(string name)
         {
@@ -361,6 +479,10 @@ public sealed class U1ProviderTests
                 response.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
                 return Task.FromResult(response);
             }
+            if (uri.AbsolutePath == "/server/files/gcodes/widgets/case.gcode")
+                return Task.FromResult(Plan is { } bytes
+                    ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) { Headers = { ContentType = new("application/octet-stream") } } }
+                    : new HttpResponseMessage(HttpStatusCode.NotFound));
 
             return Task.FromResult(uri.AbsolutePath switch
             {

@@ -13,6 +13,9 @@ internal sealed class U1Options : OperationsSourceOptions
     public string Origin { get; set; } = "";
     public string? ApiKey { get; set; }
     public int IdleIntervalSeconds { get; set; } = 25;
+    public int NormalPreparationSeconds { get; set; } = 315;
+    public int FlowPreparationSecondsPerHead { get; set; } = 210;
+    public int? BedLevelingPreparationSeconds { get; set; }
 }
 
 internal sealed record U1Telemetry(
@@ -24,6 +27,7 @@ internal sealed record U1Telemetry(
     public int SchemaVersion => 1;
     public int ConsecutiveActiveObservations { get; init; }
     public int? ActionCode { get; init; }
+    public int[] ObservedFlowCalibrationHeads { get; init; } = [];
     public string? StageEvidence { get; init; }
     public string? KlippyState { get; init; }
     public int? LogicalTool { get; init; }
@@ -46,7 +50,9 @@ internal sealed record U1Estimates(
     U1Estimate<double>? ModelProgress = null,
     U1Estimate<double>? PrintRemaining = null,
     U1Estimate<double>? TotalJobRemaining = null,
-    U1Estimate<DateTimeOffset>? CompletionTime = null);
+    U1Estimate<DateTimeOffset>? CompletionTime = null,
+    U1Estimate<double>? PreparationRemaining = null,
+    string? Uncertainty = null);
 
 // Durations are seconds, progress is a fraction, and completion time is UTC.
 // The clock belongs to the sample. A forecast may use older evidence and carry its own observation time.
@@ -54,7 +60,9 @@ internal sealed record U1EstimationInput(
     DateTimeOffset ObservedAt, string State, bool ModelLayerSeen, double? JobElapsedSeconds,
     double? ObservedPreparationSeconds, double? SlicerDurationSeconds, DateTimeOffset? SlicerObservedAt,
     string? Slicer, double? DisplayProgress, double? FileProgress,
-    int? Layer, int? TotalLayers, double? SpeedFactor);
+    int? Layer, int? TotalLayers, double? SpeedFactor,
+    double? FileM73Progress = null, double? StartupM73Progress = null, U1Calibration? Calibration = null,
+    int? ApplicableFlowHeads = null, bool PreparationTimingReliable = true);
 
 internal interface IU1Estimator
 {

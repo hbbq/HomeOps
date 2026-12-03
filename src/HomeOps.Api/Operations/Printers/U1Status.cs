@@ -25,6 +25,9 @@ internal sealed record U1Status(
     internal bool HasPreparationAction => ActionCode is 1 or 2 or 3 or >= 132 and <= 134 or 136 or
         >= 256 and <= 258 or >= 320 and <= 323 or 384;
 
+    internal int? FlowCalibrationHead => ActionCode is >= 320 and <= 323 ? ActionCode - 319 : null;
+    internal int? ApplicableFlowHeads { get; init; }
+
     internal string? Action => ActionCode switch
     {
         null or 0 => null,
@@ -43,7 +46,7 @@ internal sealed record U1Status(
         256 => "Probing bed",
         257 => "Soaking bed at target temperature",
         258 => "Prescanning bed",
-        >= 320 and <= 323 => $"Calibrating flow on head {ActionCode - 319}",
+        >= 320 and <= 323 => $"Calibrating flow on T{FlowCalibrationHead}",
         384 => "Calibrating input shaping",
         _ => $"Machine action {ActionCode}"
     };
@@ -95,7 +98,39 @@ internal sealed record U1Status(
             virtualSd.Field("is_active").Boolean() == true, status.Field("pause_resume").Field("is_paused").Boolean() == true,
             klippy, ReadCalibration(config), ReadTools(status, config),
             new(bed.Field("temperature").NumberBetween(-50, 350), bed.Field("target").NumberBetween(0, 200)),
-            logicalTool >= 0 ? logicalTool + 1 : null, warnings.ToArray(), preparationProgress, progressBasis);
+            logicalTool >= 0 ? logicalTool + 1 : null, warnings.ToArray(), preparationProgress, progressBasis)
+        {
+            ApplicableFlowHeads = CountApplicableFlowHeads(config)
+        };
+    }
+
+    // SM_PRINT_FLOW_CALIBRATE checks the remapped physical slot against both masks.
+    // This count is usable only with a verified file that calls the wrapper for all four slots.
+    private static int? CountApplicableFlowHeads(JsonElement config)
+    {
+        if (config.Field("flow_calibrate").Boolean() != true ||
+            config.Field("auto_replenish_filament").Boolean() is not { } replenish)
+            return null;
+        var used = config.Field("extruders_used");
+        var allowed = config.Field("flow_calib_extruders");
+        var map = config.Field("extruders_replenished");
+        var heads = U1Moonraker.Extruders.Length;
+        if (used.ValueKind != JsonValueKind.Array || used.GetArrayLength() != heads ||
+            allowed.ValueKind != JsonValueKind.Array || allowed.GetArrayLength() != heads ||
+            replenish && (map.ValueKind != JsonValueKind.Array || map.GetArrayLength() != heads))
+            return null;
+
+        var applicable = new HashSet<int>();
+        for (var index = 0; index < heads; index++)
+        {
+            if (used.At(index).Boolean() is null || allowed.At(index).Boolean() is null)
+                return null;
+            if ((replenish ? map.At(index).Count(0, heads - 1) : index) is not { } physical)
+                return null;
+            if (used.At(physical).Boolean() == true && allowed.At(physical).Boolean() == true)
+                applicable.Add(physical);
+        }
+        return applicable.Count > 0 ? applicable.Count : null;
     }
 
     private static U1Calibration? ReadCalibration(JsonElement config)
@@ -104,8 +139,12 @@ internal sealed record U1Status(
         var flow = config.Field("flow_calibrate").Boolean();
         var shaper = config.Field("shaper_calibrate").Boolean();
         var tools = config.Field("flow_calib_extruders");
-        var mask = flow == true && tools.ValueKind == JsonValueKind.Array
-            ? Enumerable.Range(0, 4).Select(index => tools.At(index).Boolean()).ToArray() : null;
+        var mask = flow == true && tools.ValueKind == JsonValueKind.Array &&
+            tools.GetArrayLength() == U1Moonraker.Extruders.Length
+            ? tools.EnumerateArray().Select(tool => tool.Boolean()).ToArray() : null;
+        // The printer's default mask is all true, even when flow is disabled or only one head calibrates.
+        if (mask is null || mask.Contains(null) || !mask.Contains(true) || !mask.Contains(false))
+            mask = null;
         return bed.HasValue || flow.HasValue || shaper.HasValue ? new(bed, flow, shaper, mask) : null;
     }
 
