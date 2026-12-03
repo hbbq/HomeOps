@@ -29,6 +29,7 @@ internal sealed class CodexActivitySource(
     };
     private const long ColdStartBytes = 1024L * 1024 * 1024;
     private const long BytesPerPoll = 384L * 1024 * 1024;
+    private const int MaxRollouts = 4096;
     private readonly CodexActivityOptions options = settings.Value.CodexActivity;
     private CodexActivityCheckpoint? checkpoint;
     private CodexActivityAccount? account;
@@ -59,10 +60,12 @@ internal sealed class CodexActivitySource(
         var worktrees = Path.GetFullPath(options.WorktreesPath, contentRoot);
         var mapper = new CodexActivityProjects(workspace, worktrees);
         var storage = string.IsNullOrWhiteSpace(options.CheckpointPath) ? null : Path.GetFullPath(options.CheckpointPath, contentRoot);
-        var configuration = Digest(string.Join('\n', root, workspace, worktrees));
+        // Rebuild checkpoints whose per-day buckets were pruned for the shorter history.
+        var configuration = Digest(string.Join('\n', root, workspace, worktrees, "history-14"));
         checkpoint ??= await LoadAsync(storage, configuration, cancellationToken);
         var copied = new Dictionary<string, CodexActivityRolloutState>(checkpoint.Rollouts, StringComparer.Ordinal);
-        var retention = now.AddDays(-9);
+        var retention = now.AddDays(-(CodexActivityProjection.HistoryDays + 1));
+        var recentRetention = now.AddDays(-9);
         var changed = false;
         foreach (var pair in copied.Where(pair => pair.Value.FileUpdatedAt < retention).ToArray())
         {
@@ -73,10 +76,14 @@ internal sealed class CodexActivitySource(
         var candidates = Directory.EnumerateFiles(root, "rollout-*.jsonl", Enumeration)
             .Select(candidate => new FileInfo(candidate))
             .Where(info => info.LastWriteTimeUtc >= retention && info.Length > 0)
-            .OrderByDescending(info => info.LastWriteTimeUtc).Take(4097).ToArray();
-        var complete = candidates.Length <= 4096;
+            .OrderByDescending(info => info.LastWriteTimeUtc).Take(MaxRollouts + 1).ToArray();
+        var complete = true;
+        var historyComplete = true;
+        if (candidates.Length > MaxRollouts)
+            MarkIncomplete(candidates[^1].LastWriteTimeUtc);
+
         long remaining = copied.Count == 0 ? ColdStartBytes : BytesPerPoll;
-        foreach (var candidate in candidates.Take(4096))
+        foreach (var candidate in candidates.Take(MaxRollouts))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var key = Digest(Path.GetRelativePath(root, candidate.FullName).Replace('\\', '/'));
@@ -87,7 +94,7 @@ internal sealed class CodexActivitySource(
 
             if (remaining <= 0)
             {
-                complete = false;
+                MarkIncomplete(candidate.LastWriteTimeUtc);
                 break;
             }
 
@@ -98,22 +105,23 @@ internal sealed class CodexActivitySource(
                 remaining -= result.ScannedBytes;
                 copied[key] = result.State;
                 changed |= result.State != state;
-                if (result.BudgetExhausted) complete = false;
+                if (result.BudgetExhausted) MarkIncomplete(candidate.LastWriteTimeUtc);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 // A log may move/remove itself while we read. Retain already indexed statistics.
-                complete = false;
+                MarkIncomplete(candidate.LastWriteTimeUtc);
             }
         }
 
-        if (copied.Count > 4096)
+        if (copied.Count > MaxRollouts)
         {
-            foreach (var key in copied.OrderByDescending(pair => pair.Value.FileUpdatedAt)
-                .Skip(4096).Select(pair => pair.Key).ToArray())
+            foreach (var (key, state) in copied.OrderByDescending(pair => pair.Value.FileUpdatedAt).Skip(MaxRollouts).ToArray())
+            {
+                MarkIncomplete(state.FileUpdatedAt);
                 copied.Remove(key);
+            }
             changed = true;
-            complete = false;
         }
 
         var next = new CodexActivityCheckpoint(configuration, copied);
@@ -121,11 +129,22 @@ internal sealed class CodexActivitySource(
             await SaveAsync(storage, next, cancellationToken);
         checkpoint = next;
         var accountProjection = await accountTask;
-        var data = candidates.Length > 0 && !copied.Values.Any(row => row.SessionHash is not null)
+        var verified = copied.Values.Where(row => row.SessionHash is not null).ToArray();
+        if (candidates.Length > 0 && verified.Length == 0)
+            historyComplete = false;
+        var data = candidates.Any(row => row.LastWriteTimeUtc >= recentRetention) &&
+                   !verified.Any(row => row.FileUpdatedAt >= recentRetention)
             ? CodexActivityProjection.Unknown(accountProjection)
-            : CodexActivityProjection.Build(copied.Values, now, complete, accountProjection);
+            : CodexActivityProjection.Build(verified, now, complete, accountProjection, historyComplete);
         // A successful local scan itself is fresh evidence, even when it finds no activity.
         return new(data, now);
+
+        void MarkIncomplete(DateTimeOffset modified)
+        {
+            historyComplete = false;
+            if (modified >= recentRetention)
+                complete = false;
+        }
     }
 
     private async Task<CodexActivityAccount?> TryReadAccountAsync(DateTimeOffset now, CancellationToken cancellationToken)
@@ -160,7 +179,7 @@ internal sealed class CodexActivitySource(
                     64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 if (stream.Length <= 24 * 1024 * 1024 &&
                     await JsonSerializer.DeserializeAsync<CodexActivityCheckpoint>(stream, cancellationToken: token)
-                        is { } loaded && loaded.Configuration == configuration && loaded.Rollouts.Count <= 4096)
+                        is { } loaded && loaded.Configuration == configuration && loaded.Rollouts.Count <= MaxRollouts)
                     return loaded;
             }
             catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException or JsonException)

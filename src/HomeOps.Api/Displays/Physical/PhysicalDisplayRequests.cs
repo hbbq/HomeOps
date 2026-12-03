@@ -11,7 +11,8 @@ internal sealed class PhysicalDisplayRequests(
     IReadOnlyDictionary<string, PhysicalDisplayAsset> assets,
     OperationsCollector collector,
     DisplayDeliveryHealth health,
-    ILogger logger)
+    ILogger logger,
+    int? officeTemperaturePointId = null)
 {
     internal const int MaxHeartbeatBytes = 512;
     private const int MaxFeedBytes = 512 * 1024;
@@ -52,7 +53,7 @@ internal sealed class PhysicalDisplayRequests(
         var asset = assets.GetValueOrDefault(target);
         var feed = target switch
         {
-            PhysicalDisplayProfile.OverviewFeedPath => DisplayFeedKind.Overview,
+            _ when target == profile.OverviewFeedPath => DisplayFeedKind.Overview,
             PhysicalDisplayProfile.ClaudeFeedPath => DisplayFeedKind.Claude,
             _ => (DisplayFeedKind?)null
         };
@@ -145,7 +146,7 @@ internal sealed class PhysicalDisplayRequests(
     {
         try
         {
-            var feed = kind == DisplayFeedKind.Overview ? profile.Overview(collector) : profile.Claude(collector);
+            var feed = kind == DisplayFeedKind.Overview ? profile.Overview(collector, officeTemperaturePointId) : profile.Claude(collector);
             return feed is { Data.Length: <= MaxFeedBytes } ? feed : null;
         }
         catch (Exception error) when (error is JsonException or InvalidDataException or InvalidOperationException)

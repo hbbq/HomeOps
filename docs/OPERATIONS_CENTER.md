@@ -6,6 +6,7 @@ Open **[Operations Center Overview](http://localhost:54110/operations/overview)*
 | --- | --- |
 | [Overview](http://localhost:54110/operations/overview) | Default fixed 1920 × 1080 wallboard. Uses the `overview-c2` profile. |
 | [Overview C2](http://localhost:54110/operations/overview-c2) | Explicit link to the default wallboard. |
+| [Developer Overview](http://localhost:54110/operations/developer-overview) | Fixed Full HD preview of the office display profile for AI capacity, AI consumption and development activity. |
 | [Overview D](http://localhost:54110/operations/overview-d) | Previous layout, with full Codex and development analytics. Existing bookmarks continue to work. |
 | [Overview A](http://localhost:54110/operations/overview-a) | Alternative with three thematic columns and the information selected for A. |
 | [Overview C](http://localhost:54110/operations/overview-c) | Alternative with current state above history and the information selected for C. |

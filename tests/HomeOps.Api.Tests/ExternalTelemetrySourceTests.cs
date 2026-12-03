@@ -338,7 +338,7 @@ public sealed class ExternalTelemetrySourceTests
             Assert.Equal(HttpMethod.Get, request.Method);
             Assert.Equal("wakatime.com", request.RequestUri!.Host);
             Assert.Equal(OAuth, request.Headers.Authorization?.Parameter);
-            Assert.Contains("start=2026-03-23&end=2026-03-29", request.RequestUri.Query);
+            Assert.Contains("start=2026-03-16&end=2026-03-29", request.RequestUri.Query);
             Assert.Contains("timezone=Europe%2FStockholm", request.RequestUri.Query);
             return Response("""{"data":[{"range":{"date":"2026-03-28","timezone":"Europe/Stockholm","end":"2026-03-28T22:59:59Z"},"grand_total":{"total_seconds":120.5},"projects":[{"name":"HomeOps","total_seconds":120.5}],"editors":[{"name":"Codex CLI","total_seconds":120.5}]}]}""");
         });
@@ -350,6 +350,13 @@ public sealed class ExternalTelemetrySourceTests
         Assert.Equal(120.5m, data.SevenDaySeconds);
         Assert.False(data.Complete);
         Assert.Null(data.Days[^1].Seconds);
+        Assert.False(data.FourteenDayHistoryComplete);
+        Assert.Equal(14, data.FourteenDayHistory.Length);
+        Assert.Equal(new DateOnly(2026, 3, 16), data.FourteenDayHistory[0].Date);
+        Assert.Null(data.FourteenDayHistory[0].Seconds);
+        Assert.Equal(120.5m, data.FourteenDayHistory[^2].Seconds);
+        Assert.Equal(new DateOnly(2026, 3, 29), data.FourteenDayHistory[^1].Date);
+        Assert.Null(data.FourteenDayHistory[^1].Seconds);
         Assert.Equal(DateTimeOffset.Parse("2026-03-28T22:59:59Z"), data.ReportedThrough);
         Assert.Equal(data.ReportedThrough, reading.ObservedAt);
         Assert.Equal("HomeOps", Assert.Single(data.Projects).Name);
@@ -357,6 +364,28 @@ public sealed class ExternalTelemetrySourceTests
         Assert.False(data.ProjectBreakdownComplete);
         Assert.Equal("Codex CLI", Assert.Single(data.Editors).Name);
         Assert.DoesNotContain(OAuth, JsonSerializer.Serialize(data));
+    }
+
+    [Fact]
+    public void WakaTimeSeparatesConfirmedZeroAndKeepsExistingWeekScoped()
+    {
+        var today = new DateOnly(2026, 11, 27);
+        var summaries = Enumerable.Range(0, 14).Reverse().Select(index => new
+        {
+            range = new { date = today.AddDays(index - 13) },
+            grand_total = new { total_seconds = index },
+            projects = new[] { new { name = index >= 7 ? "Week" : "Older", total_seconds = index } }
+        });
+        using var raw = JsonDocument.Parse(JsonSerializer.Serialize(new { data = summaries }));
+        var data = WakaTimeSource.Project(raw.RootElement, today.AddDays(-13), today, LateNovember, OAuth);
+
+        Assert.True(data.FourteenDayHistoryComplete);
+        Assert.Equal(Enumerable.Range(0, 14).Select(index => (decimal?)index), data.FourteenDayHistory.Select(day => day.Seconds));
+        Assert.Equal(Enumerable.Range(7, 7).Select(index => (decimal?)index), data.Days.Select(day => day.Seconds));
+        Assert.Equal(70m, data.SevenDaySeconds);
+        Assert.Equal("Week", Assert.Single(data.Projects).Name);
+        Assert.True(data.ProjectBreakdownComplete);
+        Assert.DoesNotContain("FourteenDayHistory", JsonSerializer.Serialize(data));
     }
 
     [Fact]

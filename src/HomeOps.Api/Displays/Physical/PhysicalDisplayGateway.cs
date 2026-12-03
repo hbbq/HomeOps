@@ -50,7 +50,8 @@ internal sealed class PhysicalDisplayGateway(
         try
         {
             var requests = new PhysicalDisplayRequests(network, profile,
-                profile.LoadAssets(environment.WebRootFileProvider), collector, health, logger);
+                profile.LoadAssets(environment.WebRootFileProvider), collector, health, logger,
+                PhysicalDisplayProfile.OfficeTemperaturePointId(configuration));
             listener = CreateListener(network, requests);
             await listener.StartAsync(cancellationToken);
             _listener = listener;

@@ -29,6 +29,14 @@
       request = new AbortController();
       const timeout = setTimeout(() => request.abort(), 3_000);
       const panels = Array.from(board.querySelectorAll(".panel"));
+      const frame = window.frameElement;
+      const bounds = frame?.getBoundingClientRect();
+      const fit = bounds && bounds.width > 0 ? {
+        width: window.parent.innerWidth,
+        height: window.parent.innerHeight,
+        pixelRatio: window.devicePixelRatio,
+        scale: Math.round(bounds.width / innerWidth * 10_000) / 10_000,
+      } : undefined;
       const body = JSON.stringify({
         documentId,
         launchId,
@@ -38,6 +46,7 @@
         documentHeight: root.scrollHeight,
         panels: panels.length,
         failedWidgets: panels.filter(panel => panel.dataset.failed === "true" || panel.querySelector("[data-failed=true]")).length,
+        fit,
       });
       void fetch("/render-heartbeat", {
         method: "POST",

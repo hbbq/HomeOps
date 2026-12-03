@@ -55,7 +55,7 @@ internal static class CodexActivityRollout
             await SignatureAsync(stream, 0, (int)Math.Min(previous.Offset, MarkerBytes), token) == previous.PrefixHash &&
             await SignatureAsync(stream, Math.Max(0, previous.Offset - MarkerBytes), (int)Math.Min(previous.Offset, MarkerBytes), token) == previous.TailHash;
         var state = resume ? previous!.Copy() : new CodexActivityRolloutState();
-        var cutoff = CodexActivityProjection.LocalDate(now.AddDays(-9));
+        var cutoff = CodexActivityProjection.HistoryStart(now);
         state.Buckets.RemoveAll(bucket => bucket.Date < cutoff);
         var start = state.Offset;
         stream.Position = start;
@@ -78,7 +78,7 @@ internal static class CodexActivityRollout
                 var count = end - index;
                 if (newline >= 0 && pending.WrittenCount == 0 && !copiedLineTooLarge)
                 {
-                    Consume(buffer.AsSpan(index, count), state, projects, now);
+                    Consume(buffer.AsSpan(index, count), state, projects, now, cutoff);
                 }
                 else if (!copiedLineTooLarge)
                 {
@@ -90,7 +90,7 @@ internal static class CodexActivityRollout
 
                 if (newline < 0) break;
                 if (pending.WrittenCount > 0 && !copiedLineTooLarge)
-                    Consume(pending.WrittenSpan, state, projects, now);
+                    Consume(pending.WrittenSpan, state, projects, now, cutoff);
 
                 pending.Clear();
                 copiedLineTooLarge = false;
@@ -121,7 +121,8 @@ internal static class CodexActivityRollout
         return Convert.ToHexString(SHA256.HashData(buffer));
     }
 
-    private static void Consume(ReadOnlySpan<byte> line, CodexActivityRolloutState state, CodexActivityProjects projects, DateTimeOffset now)
+    private static void Consume(ReadOnlySpan<byte> line, CodexActivityRolloutState state, CodexActivityProjects projects,
+        DateTimeOffset now, DateOnly cutoff)
     {
         // Rollout NDJSON puts the envelope and payload type before the record body. The bounded
         // prefilter avoids decoding prompts and output. Parsing below still requires typed fields.
@@ -156,7 +157,7 @@ internal static class CodexActivityRollout
                 Object(payload, "info", out var info) && ReadStamp(root, "timestamp") is { } at &&
                 at <= now.AddMinutes(1) && at >= state.CreatedAt)
             {
-                ReadUsage(info, state, at, now);
+                ReadUsage(info, state, at, cutoff);
             }
         }
         catch (JsonException)
@@ -200,7 +201,7 @@ internal static class CodexActivityRollout
                 if (root.ValueKind == JsonValueKind.String) projects.AddProject(state.Projects, root.GetString());
     }
 
-    private static void ReadUsage(JsonElement info, CodexActivityRolloutState state, DateTimeOffset at, DateTimeOffset now)
+    private static void ReadUsage(JsonElement info, CodexActivityRolloutState state, DateTimeOffset at, DateOnly cutoff)
     {
         if (!Object(info, "total_token_usage", out var usage) || ReadTotals(usage) is not { } total)
             return;
@@ -223,9 +224,10 @@ internal static class CodexActivityRollout
         }
 
         state.PreviousUsage = total;
-        if (delta.TotalTokens == 0 || at < now.AddDays(-9)) return;
+        if (delta.TotalTokens == 0) return;
         var local = TimeZoneInfo.ConvertTime(at, CodexActivityProjection.Stockholm);
         var date = DateOnly.FromDateTime(local.DateTime);
+        if (date < cutoff) return;
         var index = state.Buckets.FindIndex(bucket => bucket.Date == date && bucket.Hour == local.Hour &&
             bucket.Model == state.Model && bucket.Reasoning == state.Effort);
         if (index >= 0)

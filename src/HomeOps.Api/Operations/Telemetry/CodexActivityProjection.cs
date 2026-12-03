@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace HomeOps.Api.Operations;
 
@@ -8,7 +9,14 @@ internal sealed record CodexActivityData(
     long? TodayTokens, long? SevenDayTokens, CodexActivityTokenTotals? TodayBreakdown,
     CodexActivityTokenTotals? SevenDayBreakdown, CodexActivityDimension[] Projects,
     CodexActivityDimension[] Models, CodexActivityDimension[] Reasoning, CodexActivityDimension[] Origins,
-    CodexActivityDay[] Days, CodexActivityHour[] Hours, CodexActivityAccount? Account);
+    CodexActivityDay[] Days, CodexActivityHour[] Hours, CodexActivityAccount? Account)
+{
+    [JsonIgnore]
+    public CodexActivityDay[] FourteenDayHistory { get; init; } = [];
+
+    [JsonIgnore]
+    public bool FourteenDayHistoryComplete { get; init; }
+}
 
 internal sealed record CodexActivityDimension(string Name, long Tokens, int Sessions);
 internal sealed record CodexActivityDay(DateOnly Date, long Tokens, int Sessions);
@@ -31,28 +39,31 @@ internal sealed record CodexActivityBucket(DateOnly Date, int Hour, string Model
 
 internal static class CodexActivityProjection
 {
+    internal const int HistoryDays = 14;
     internal static TimeZoneInfo Stockholm { get; } = TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm");
 
     internal static CodexActivityData Unknown(CodexActivityAccount? account) =>
         new("local", false, null, null, null, null, null, null, null, [], [], [], [], [], [], account);
 
     internal static CodexActivityData Build(IEnumerable<CodexActivityRolloutState> rollouts, DateTimeOffset now, bool isComplete,
-        CodexActivityAccount? account)
+        CodexActivityAccount? account, bool? historyComplete = null)
     {
         var today = LocalDate(now);
         var first = today.AddDays(-6);
+        var historyStart = HistoryStart(now);
         // Copies/rotated duplicates contain the same session. Prefer the latest verifiable effort,
         // then the greatest committed prefix. Never sum two versions of a session.
         var sessions = rollouts.Where(file => file.SessionHash is not null && file.CreatedAt <= now)
             .GroupBy(file => file.SessionHash, StringComparer.Ordinal)
             .Select(group => group.OrderByDescending(file => file.LastUsageAt)
                 .ThenByDescending(file => file.Offset).First()).ToArray();
-        var buckets = sessions.SelectMany(session => session.Buckets.Where(bucket => bucket.Date >= first && bucket.Date <= today)
+        var historyBuckets = sessions.SelectMany(session => session.Buckets.Where(bucket => bucket.Date >= historyStart && bucket.Date <= today)
             .Select(bucket => (Session: session, Bucket: bucket))).ToArray();
-        var daily = Enumerable.Range(0, 7).Select(index =>
+        var buckets = historyBuckets.Where(pair => pair.Bucket.Date >= first).ToArray();
+        var daily = Enumerable.Range(0, HistoryDays).Select(index =>
         {
-            var date = first.AddDays(index);
-            return new CodexActivityDay(date, buckets.Where(b => b.Bucket.Date == date).Sum(b => b.Bucket.Tokens.TotalTokens),
+            var date = historyStart.AddDays(index);
+            return new CodexActivityDay(date, historyBuckets.Where(b => b.Bucket.Date == date).Sum(b => b.Bucket.Tokens.TotalTokens),
                 sessions.Count(session => HasActivityOn(session, date)));
         }).ToArray();
         var activeSessions = sessions.Where(session =>
@@ -70,9 +81,16 @@ internal static class CodexActivityProjection
                 group.Select(pair => pair.Session.SessionHash).Distinct().Count())).OrderByDescending(row => row.Tokens).ToArray();
         var hours = Enumerable.Range(0, 24).Select(hour => new CodexActivityHour(hour,
             buckets.Where(b => b.Bucket.Date == today && b.Bucket.Hour == hour).Sum(b => b.Bucket.Tokens.TotalTokens))).ToArray();
+        var confirmedHistory = historyComplete ?? isComplete;
         return new("local", isComplete, daily[^1].Sessions, activeSessions.Length, null, todayBreakdown.TotalTokens,
-            weekBreakdown.TotalTokens, todayBreakdown, weekBreakdown, projects, models, reasoning, origins, daily, hours, account);
+            weekBreakdown.TotalTokens, todayBreakdown, weekBreakdown, projects, models, reasoning, origins, daily[^7..], hours, account)
+        {
+            FourteenDayHistory = confirmedHistory ? daily : [],
+            FourteenDayHistoryComplete = confirmedHistory
+        };
     }
+
+    internal static DateOnly HistoryStart(DateTimeOffset now) => LocalDate(now).AddDays(1 - HistoryDays);
 
     internal static DateOnly LocalDate(DateTimeOffset utc) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(utc, Stockholm).DateTime);

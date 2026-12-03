@@ -75,7 +75,7 @@ internal sealed class OpenAiUsageSource(IOptions<OperationsOptions> options, IHt
         {
             var date = lastThirty.AddDays(index);
             return costs.TryGetValue(date, out var day)
-                ? new OpenAiCostDay(date, Amounts(day.Lines), true)
+                ? new OpenAiCostDay(date, Amounts(day.Lines), true) { Complete = BucketComplete(date, day.Through, now) }
                 : new OpenAiCostDay(date, [], false);
         }).ToArray();
 
@@ -414,7 +414,11 @@ internal sealed record OpenAiMoney(string Currency, decimal Amount)
 {
     public string AmountExact => Amount.ToString(CultureInfo.InvariantCulture);
 }
-internal sealed record OpenAiCostDay(DateOnly Date, OpenAiMoney[] Amounts, bool Reported);
+internal sealed record OpenAiCostDay(DateOnly Date, OpenAiMoney[] Amounts, bool Reported)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool Complete { get; init; }
+}
 internal sealed record OpenAiCostProject(string Name, OpenAiMoney[] Amounts);
 internal sealed record OpenAiCostCoverage(bool Today, bool LastSevenDays, bool LastThirtyDays, bool MonthToDate);
 internal sealed record OpenAiModelUsage(string Name, string Kind, long? Requests, long? InputTokens, long? OutputTokens,

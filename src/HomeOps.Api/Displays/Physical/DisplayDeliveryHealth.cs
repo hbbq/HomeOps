@@ -2,15 +2,22 @@ namespace HomeOps.Api.Displays.Physical;
 
 internal sealed record RenderHeartbeat(
     string DocumentId, int Sequence, int ViewportWidth, int ViewportHeight,
-    int DocumentHeight, int Panels, int FailedWidgets, string? LaunchId = null)
+    int DocumentHeight, int Panels, int FailedWidgets, string? LaunchId = null, RenderFrameMetrics? Fit = null)
 {
     internal bool IsValid(int expectedPanels) =>
         IsId(DocumentId) && (LaunchId is null || IsId(LaunchId)) &&
         Sequence > 0 && ViewportWidth is > 0 and <= 8192 && ViewportHeight is > 0 and <= 8192 &&
-        DocumentHeight is > 0 and <= 32_768 && Panels == expectedPanels && FailedWidgets >= 0 && FailedWidgets <= Panels;
+        DocumentHeight is > 0 and <= 32_768 && Panels == expectedPanels && FailedWidgets >= 0 && FailedWidgets <= Panels &&
+        (Fit is null || Fit.IsValid());
 
     internal static bool IsId(string? value) =>
         value is { Length: 32 } && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+}
+
+internal sealed record RenderFrameMetrics(int Width, int Height, double PixelRatio, double Scale)
+{
+    internal bool IsValid() => Width is > 0 and <= 8192 && Height is > 0 and <= 8192 &&
+        PixelRatio is > 0 and <= 8 && Scale is > 0 and <= 8;
 }
 
 internal enum DisplayFeedKind { Overview, Claude }

@@ -36,7 +36,7 @@ HomeOps owns the display configuration, cached dashboard data and operational po
 
 ## Phase 6 — Dedicated profile
 
-Design the viewing-distance layout with the owner before implementation. Accept after review on the 22-inch TV. Keep desktop C2 available as a separate profile.
+Developer Overview implements the owner's 1920 × 1080 layout for viewing AI capacity, API cost and development activity from a distance. Accept the first iteration after review on the 22-inch TV. Keep desktop C2 available as a separate profile.
 
 ## Phase 1 setup and rollback
 
@@ -277,7 +277,7 @@ The active display shows its running profile, presence mode, manual hold, latest
 
 - **Auto**, **Always On**, **Always Off**, **Hold** and **Resume** call the existing presence controls. **Wake** and **Power off** enter the persisted manual hold first. Resume returns to the selected mode.
 - **Restart dashboard** restarts the exact owned dashboard. It preserves desired power and presence mode and respects any recovery hold. It requires verified ownership, including for a stale render. Restarting the dashboard does not apply saved configuration.
-- **Save configuration** stages changes to receiver identity, listener and receiver IPv4 addresses, port, profile, motion sensor or off-delay. Pending changes appear alongside the running values. Choose the certified C2 profile. Other desktop layouts remain outside the Chromecast profile catalog. Apply saved changes during the usual BQ HomeOps restart. To roll back a pending or applied edit, save the previous values and restart HomeOps if needed.
+- **Save configuration** stages changes to receiver identity, listener and receiver IPv4 addresses, port, profile, motion sensor or off-delay. Pending changes appear alongside the running values. The physical display catalog includes Overview C2 and Developer Overview. Apply saved changes during the usual BQ HomeOps restart. To roll back a pending or applied edit, save the previous values and restart HomeOps if needed.
 - **Recent activity** shows power and presence results, authentication changes, Cast recovery attempts and helper replacements. The host retains at most 40 redacted events per receiver in its private local display state directory.
 
 The original `PhysicalDisplay` settings populate the default display. Additional named definitions can be configured under `PhysicalDisplay:Devices:<id>`, using the same profile, network, `Controller` identity and `Presence` sensor fields. Only the slot selected by the trusted host setting `PhysicalDisplay:ActiveDisplayId` runs the gateway and controller. Other slots can stage settings independently. The display picker selects the view and editor. It does not activate a receiver.
@@ -299,3 +299,29 @@ The solution build and all 447 .NET, 62 JavaScript and 34 Python tests passed.
 On 2 December 2026 at 23:45 CET, BQ restored managed HomeOps after the Phase 5 build. Kontor retained the office motion sensor, the C2 profile, Auto mode and the 1,800-second off-delay. No configuration edits were pending. The controller recovered the same owned dashboard session, its render heartbeat advanced, and both feeds and the sensor were fresh. The measurements dashboard, desktop C2 and the management page loaded successfully.
 
 Playwright checked the live management page in Microsoft Edge, including the navigation from the measurements dashboard and the current mode, display settings and activity. Kontor was left in Auto for normal-use observation. Actual TV power remains unknown.
+
+
+## Phase 6 operation
+
+Open the [Developer Overview preview](http://127.0.0.1:54110/operations/developer-overview) on the HomeOps host. Choose **Developer Overview** in [Physical displays](http://127.0.0.1:54110/admin/displays/) to deliver it to a receiver. It uses the same restricted listener, viewport fitter and render reporting as C2. A render report can include the receiver's outer viewport, pixel ratio and measured iframe scale alongside the rendered board size and panel count.
+
+The clock uses Stockholm time. The temperatures come from the cached SmartThings office temperature and configured SMHI weather station. The weather symbol uses the nearest valid SMHI forecast hour. For the office, HomeOps uses a uniquely identified temperature device named with `Office` or `Kontor`. A host can specify `PhysicalDisplay:DeveloperOverview:OfficeTemperaturePointId` for a different or ambiguous installation. This setting uses the measurement point's local numeric ID and is independent of the presence sensor. The HomeOps dot follows successful display feed communication.
+
+- **Capacity** shows only the Codex seven-day and Claude five-hour and seven-day windows. It uses the existing warning thresholds and plots available observations within the current reset cycle. The dashed even-pace line and current-time marker are present when the cycle is known. Gaps in the observed curves remain visible.
+- **Activity** uses 14 Stockholm calendar days including today. Codex reindexes existing rollout files within the existing scan budget after the history extension. The seven-day view remains available while extended coverage is being rebuilt. WakaTime uses one widened summaries request. The Commits chart keeps the existing Local and GitHub sources independent. A missing day is shown with a dashed baseline mark, and a confirmed zero with a solid mark. Partial observations can appear in charts. Exact totals require full coverage.
+- **OpenAI API** uses the cached organization costs in UTC, including the provider's 7-day, 30-day and month-to-date windows. Asterisks mark reported totals with incomplete coverage. The chart and summaries use one currency, preferring USD when reported, with no conversion between currencies.
+
+Cast session receipts are scoped to the running profile. For a live profile switch or rollback, stage the desired profile and let Auto reach its ordinary idle state, or retire the verified owned session before restoring HomeOps. The trusted **Power off** followed by **Resume** permits an owner-managed switch if standby is appropriate. Preserve unrelated or ambiguous Cast sessions. After restart, check the selected profile, the original presence mode and sensor settings, the owned Cast session, and advancing render and feed evidence. Choose **Overview C2** to roll back the profile through the same procedure.
+
+
+### Phase 6 verification and BQ deployment
+
+On 3 December 2026 at 00:37 CET, BQ restored managed HomeOps with Developer Overview selected for Kontor. The switch retired the exact owned C2 Cast session and let the existing Auto policy launch the new display. Kontor retained the office motion sensor and 1,800-second off-delay. No configuration edits were pending. Desktop C2 remained available.
+
+Playwright in Microsoft Edge 158 verified the complete 1920 × 1080 desktop preview with live data and captured a screenshot. The panels had no clipping, overlaps or document scrolling. The browser test also simulated the Chromecast viewport and a feed failure. It verified that the connectivity indicator changed during the failure and recovered when successful responses resumed.
+
+The actual Kontor receiver reported a 1,920 × 1,080 document, a 1,280 × 720 outer viewport, a 1.5 pixel ratio and 0.6667 iframe scale. The seven panels reported zero widget failures. The heartbeat advanced and both feed requests stayed fresh. Actual TV power remains unknown. Review of readability from the intended viewing distance remains with the owner.
+
+The live preview had 14 of 14 local calendar days for Codex Activity, WakaTime, local commits and GitHub commits. OpenAI reported 29 of 30 UTC buckets in USD, with all three cost summaries marked partial while the provider had not reported the latest day. Claude's five-hour window reported its remaining percentage without a verified reset, so that panel omitted the countdown and pace reference. The two weekly windows rendered their verified cycles.
+
+The solution build passed with zero warnings and errors. All 469 .NET, 66 JavaScript and 34 Python tests passed.

@@ -25,6 +25,18 @@ public sealed class PhysicalDisplayDeliveryTests
         """;
 
     [Fact]
+    public async Task ReceiverFitMetricsAreOptionalAndBounded()
+    {
+        var fixture = new Fixture();
+        var tagged = Heartbeat.Replace("\"failedWidgets\":0",
+            "\"failedWidgets\":0,\"fit\":{\"width\":1280,\"height\":720,\"pixelRatio\":1.5,\"scale\":0.6667}");
+        Assert.Equal(204, (await fixture.Report(tagged)).Response.StatusCode);
+        Assert.Equal(400, (await fixture.Report(tagged.Replace("0.6667", "0"))).Response.StatusCode);
+        Assert.Equal(400, (await fixture.Report(tagged.Replace("\"height\":720,", ""))).Response.StatusCode);
+        Assert.Equal(400, (await fixture.Report(tagged.Replace("\"width\":1280,", "\"extra\":1280,"))).Response.StatusCode);
+    }
+
+    [Fact]
     public void DeliveryRequiresExplicitPrivateAddressesAndOptIn()
     {
         Assert.False(new PhysicalDisplayOptions().Enabled);
@@ -96,6 +108,84 @@ public sealed class PhysicalDisplayDeliveryTests
         Assert.Equal("fresh", fixture.Health.Snapshot().OverviewFeed.State);
     }
 
+    [Fact]
+    public async Task DeveloperOverviewHasOnlyItsOwnBoardAndReducedFeedOnTheGateway()
+    {
+        var fixture = new Fixture("developer-overview");
+        var wrapper = await fixture.Request("/display");
+        Assert.Equal(200, wrapper.Response.StatusCode);
+        Assert.Contains("src=\"/operations/developer-overview\"", Body(wrapper));
+
+        var response = await fixture.Request("/operations/developer-overview");
+        Assert.Equal(200, response.Response.StatusCode);
+        var page = Body(response);
+        Assert.Contains("/operations/physical-display/compat.js", page);
+        Assert.True(page.IndexOf("heartbeat.js", StringComparison.Ordinal) < page.IndexOf("type=\"module\"", StringComparison.Ordinal));
+        Assert.Equal(200, (await fixture.Request("/operations/developer-overview/app.js")).Response.StatusCode);
+        Assert.Equal(200, (await fixture.Request("/operations/developer-overview/styles.css")).Response.StatusCode);
+        Assert.Equal(200, (await fixture.Request("/operations/overview/widgets-capacity-c2.js")).Response.StatusCode);
+        Assert.Equal(404, (await fixture.Request("/operations/developer-overview/index.html")).Response.StatusCode);
+        Assert.Equal(404, (await fixture.Request("/operations/overview-c2")).Response.StatusCode);
+        Assert.Equal(404, (await fixture.Request("/operations/overview/main.js")).Response.StatusCode);
+        Assert.Equal(404, (await fixture.Request("/api/operations/overview")).Response.StatusCode);
+        Assert.Equal(404, (await fixture.Request("/api/operations/developer-overview?limit=1")).Response.StatusCode);
+        Assert.Equal(404, (await fixture.Request("/api/operations/physical-displays")).Response.StatusCode);
+        Assert.Equal(403, (await fixture.Request("/api/operations/developer-overview", peer: ListenAddress)).Response.StatusCode);
+        Assert.Equal(403, (await fixture.Request("/api/operations/developer-overview", forwarded: true)).Response.StatusCode);
+        Assert.Equal(405, (await fixture.Request("/api/operations/developer-overview", method: "POST")).Response.StatusCode);
+
+        var feed = await fixture.Request("/api/operations/developer-overview");
+        Assert.Equal(200, feed.Response.StatusCode);
+        Assert.Equal("no-store", feed.Response.Headers.CacheControl.ToString());
+        using var json = JsonDocument.Parse(Body(feed));
+        Assert.False(json.RootElement.TryGetProperty("sources", out _));
+        Assert.True(json.RootElement.TryGetProperty("activity", out _));
+        Assert.Equal("fresh", fixture.Health.Snapshot().OverviewFeed.State);
+        Assert.Equal(503, (await fixture.Request("/api/operations/claude-capacity")).Response.StatusCode);
+        Assert.Equal("unavailable", fixture.Health.Snapshot().ClaudeFeed.State);
+
+        Assert.Equal(400, (await fixture.Report(Heartbeat)).Response.StatusCode);
+        Assert.Equal(204, (await fixture.Report(Heartbeat.Replace("\"panels\":10", "\"panels\":7"))).Response.StatusCode);
+        Assert.Equal("fresh", fixture.Health.Snapshot().Render.State);
+    }
+
+    [Theory]
+    [InlineData("/operations/developer-overview")]
+    [InlineData("/operations/developer-overview/index.html")]
+    [InlineData("/operations/developer-overview/app.js")]
+    [InlineData("/api/operations/developer-overview")]
+    public void DeveloperOverviewPreviewRequiresDirectLoopback(string path)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = path;
+        context.Request.Host = new("localhost:54110");
+        context.Connection.RemoteIpAddress = ReceiverAddress;
+        Assert.False(OverviewEndpoints.OverviewRequestAllowed(context));
+
+        context.Connection.RemoteIpAddress = IPAddress.IPv6Loopback;
+        Assert.True(OverviewEndpoints.OverviewRequestAllowed(context));
+        context.Request.Headers["X-Forwarded-Host"] = "localhost:54110";
+        Assert.False(OverviewEndpoints.OverviewRequestAllowed(context));
+        context.Request.Headers.Clear();
+        context.Request.Host = new("display.lan:54110");
+        Assert.False(OverviewEndpoints.OverviewRequestAllowed(context));
+    }
+
+    [Theory]
+    [InlineData("715", 715)]
+    [InlineData("0", null)]
+    [InlineData("-1", null)]
+    [InlineData("not-a-point", null)]
+    [InlineData(null, null)]
+    public void DeveloperOverviewOnlyAcceptsAPositiveConfiguredTemperaturePoint(string? value, int? expected)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["PhysicalDisplay:DeveloperOverview:OfficeTemperaturePointId"] = value
+        }).Build();
+        Assert.Equal(expected, PhysicalDisplayProfile.OfficeTemperaturePointId(configuration));
+    }
+
     [Theory]
     [InlineData("/")]
     [InlineData("/health")]
@@ -109,6 +199,9 @@ public sealed class PhysicalDisplayDeliveryTests
     [InlineData("/admin/displays/app.js")]
     [InlineData("/admin/smartthings/authorize")]
     [InlineData("/operations/overview-d")]
+    [InlineData("/operations/developer-overview")]
+    [InlineData("/operations/developer-overview/app.js")]
+    [InlineData("/api/operations/developer-overview")]
     [InlineData("/operations/overview/display.html")]
     [InlineData("/operations/physical-display/index.html")]
     [InlineData("/operations/hybrid/main.js")]
@@ -254,10 +347,10 @@ public sealed class PhysicalDisplayDeliveryTests
     {
         private readonly PhysicalDisplayRequests _requests;
 
-        internal Fixture()
+        internal Fixture(string profileId = "overview-c2")
         {
             Health = new(Clock);
-            var profile = PhysicalDisplayProfile.Find("overview-c2")!;
+            var profile = PhysicalDisplayProfile.Find(profileId)!;
             using var provider = new PhysicalFileProvider(WebRoot());
             var collector = new OperationsCollector([], Clock, NullLogger<OperationsCollector>.Instance);
             _requests = new(new(ListenAddress, 54119, ReceiverAddress), profile, profile.LoadAssets(provider),

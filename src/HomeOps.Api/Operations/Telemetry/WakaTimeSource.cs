@@ -15,6 +15,7 @@ internal sealed class WakaTimeSource(IOptions<OperationsOptions> options, IHttpC
 {
     // The upstream duration fields are floating-point seconds.
     private const decimal ProjectReconciliationToleranceSeconds = 0.001m;
+    private const int HistoryDays = 14;
 
     private static readonly TimeZoneInfo Stockholm = TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm");
     private readonly WakaTimeOptions _options = options.Value.WakaTime;
@@ -43,7 +44,7 @@ internal sealed class WakaTimeSource(IOptions<OperationsOptions> options, IHttpC
         }
 
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, Stockholm).DateTime);
-        var start = today.AddDays(-6);
+        var start = today.AddDays(1 - HistoryDays);
         var uri = new Uri(FormattableString.Invariant(
             $"https://wakatime.com/api/v1/users/current/summaries?start={start:yyyy-MM-dd}&end={today:yyyy-MM-dd}&timezone=Europe%2FStockholm"));
         using var client = clients.CreateClient("OperationsWakaTime");
@@ -96,24 +97,30 @@ internal sealed class WakaTimeSource(IOptions<OperationsOptions> options, IHttpC
             }
         }
 
-        var days = Enumerable.Range(0, today.DayNumber - start.DayNumber + 1).Select(index =>
+        var history = Enumerable.Range(0, today.DayNumber - start.DayNumber + 1).Select(index =>
         {
             var date = start.AddDays(index);
             return new WakaTimeDay(date, summaries.GetValueOrDefault(date)?.Seconds);
         }).ToArray();
-        var projectRows = summaries.Values.SelectMany(day => day.Projects).ToArray();
+        // Keep the existing summaries, dimensions and observation evidence scoped to their original week.
+        var legacyStart = today.AddDays(-6);
+        var days = history.Where(day => day.Date >= legacyStart).ToArray();
+        var week = summaries.Where(pair => pair.Key >= legacyStart).Select(pair => pair.Value).ToArray();
+        var projectRows = week.SelectMany(day => day.Projects).ToArray();
         var projects = Aggregate(projectRows, StringComparer.OrdinalIgnoreCase).Take(20).ToArray();
-        var editors = Aggregate(summaries.Values.SelectMany(day => day.Editors), StringComparer.OrdinalIgnoreCase)
+        var editors = Aggregate(week.SelectMany(day => day.Editors), StringComparer.OrdinalIgnoreCase)
             .Take(20).ToArray();
-        var complete = summaries.Count == days.Length;
+        var complete = week.Length == days.Length;
         var todaySummary = summaries.GetValueOrDefault(today);
         return new WakaTimeData(todaySummary?.Seconds,
-            summaries.Count > 0 ? summaries.Values.Sum(day => day.Seconds) : null,
+            week.Length > 0 ? week.Sum(day => day.Seconds) : null,
             days, projects, editors, todaySummary?.Ai, "Europe/Stockholm", complete,
-            summaries.Values.Select(day => day.ReportedThrough).DefaultIfEmpty().Max())
+            week.Select(day => day.ReportedThrough).DefaultIfEmpty().Max())
         {
             ProjectBreakdown = Aggregate(projectRows, StringComparer.Ordinal).ToArray(),
-            ProjectBreakdownComplete = complete && summaries.Values.All(day => day.ProjectCoverage)
+            ProjectBreakdownComplete = complete && week.All(day => day.ProjectCoverage),
+            FourteenDayHistory = history.Length == HistoryDays ? history : [],
+            FourteenDayHistoryComplete = history.Length == HistoryDays && summaries.Count == HistoryDays
         };
     }
 
@@ -164,6 +171,12 @@ internal sealed record WakaTimeData(decimal? TodaySeconds, decimal? SevenDaySeco
     WakaTimeDuration[] Projects, WakaTimeDuration[] Editors, WakaTimeAi? Ai, string Timezone, bool Complete,
     DateTimeOffset? ReportedThrough)
 {
+    [JsonIgnore]
+    public WakaTimeDay[] FourteenDayHistory { get; init; } = [];
+
+    [JsonIgnore]
+    public bool FourteenDayHistoryComplete { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WakaTimeDuration[]? ProjectBreakdown { get; init; }
 

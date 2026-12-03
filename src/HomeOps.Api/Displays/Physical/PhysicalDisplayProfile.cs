@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using HomeOps.Api.Operations;
 using Microsoft.Extensions.FileProviders;
@@ -10,6 +11,10 @@ internal sealed class PhysicalDisplayProfile
 {
     private const string OverviewDirectory = "/operations/overview/";
     private const string ReceiverDirectory = "/operations/physical-display/";
+    private const string HybridDirectory = "/operations/hybrid/";
+    internal const string DeveloperBoardPath = "/operations/developer-overview";
+    internal const string DeveloperPagePath = DeveloperBoardPath + "/index.html";
+    internal const string DeveloperFeedPath = "/api/operations/developer-overview";
 
     private static readonly string[] OverviewAssets =
     [
@@ -21,64 +26,87 @@ internal sealed class PhysicalDisplayProfile
         "widgets-runtime-c2.js", "widgets-openai-projects.js"
     ];
 
+    private static readonly string[] DeveloperSharedAssets =
+    [
+        "widgets-ai.js", "widgets-charts.js", "widgets-ui.js", "widgets-openai-projects.js",
+        "widgets-distribution.js", "widgets-capacity-c2.js"
+    ];
+
     private const string ReceiverHooks = """
-        <link rel="stylesheet" href="/operations/physical-display/compat.css">
         <script src="/operations/physical-display/compat.js"></script>
         <script src="/operations/physical-display/heartbeat.js"></script>
         """;
 
-    private PhysicalDisplayProfile(string id, string boardPath, int panels)
+    private PhysicalDisplayProfile(string id, string boardPath, string overviewFeedPath, int panels)
     {
         Id = id;
         BoardPath = boardPath;
+        OverviewFeedPath = overviewFeedPath;
         Panels = panels;
     }
 
     internal string Id { get; }
     internal string BoardPath { get; }
+    internal string OverviewFeedPath { get; }
     internal int Panels { get; }
-    internal const string OverviewFeedPath = "/api/operations/overview";
     internal const string ClaudeFeedPath = "/api/operations/claude-capacity";
 
-    private static readonly PhysicalDisplayProfile OverviewC2 = new("overview-c2", "/operations/overview-c2", 10);
+    private static readonly PhysicalDisplayProfile OverviewC2 =
+        new("overview-c2", "/operations/overview-c2", "/api/operations/overview", 10);
+    internal static readonly PhysicalDisplayProfile DeveloperOverview =
+        new("developer-overview", DeveloperBoardPath, DeveloperFeedPath, 7);
 
     internal static IReadOnlyList<DisplayManagementProfile> Registered { get; } =
-        [new(OverviewC2.Id, "Overview C2")];
+        [new(OverviewC2.Id, "Overview C2"), new(DeveloperOverview.Id, "Developer Overview")];
 
-    internal static PhysicalDisplayProfile? Find(string? id) => id == OverviewC2.Id ? OverviewC2 : null;
+    internal static PhysicalDisplayProfile? Find(string? id) => id switch
+    {
+        "overview-c2" => OverviewC2,
+        "developer-overview" => DeveloperOverview,
+        _ => null
+    };
+
+    internal static int? OfficeTemperaturePointId(IConfiguration configuration) =>
+        int.TryParse(configuration["PhysicalDisplay:DeveloperOverview:OfficeTemperaturePointId"],
+            NumberStyles.None, CultureInfo.InvariantCulture, out var pointId) && pointId > 0 ? pointId : null;
 
     internal IReadOnlyDictionary<string, PhysicalDisplayAsset> LoadAssets(IFileProvider files)
     {
         var assets = new Dictionary<string, PhysicalDisplayAsset>(StringComparer.Ordinal);
-        foreach (var name in OverviewAssets)
+        AddAssets(assets, files, ReceiverDirectory, ["fit.js", "fit.css", "compat.js", "heartbeat.js"]);
+        AddAssets(assets, files, HybridDirectory, ["ui.js"]);
+        assets.Add("/display", Html(ReplaceMarker(files, ReceiverDirectory + "index.html", "__PROFILE_PATH__", BoardPath)));
+
+        if (this == DeveloperOverview)
         {
-            var path = OverviewDirectory + name;
-            assets.Add(path, new(Read(files, path), name.EndsWith(".js", StringComparison.Ordinal)
-                ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8"));
+            AddAssets(assets, files, OverviewDirectory, DeveloperSharedAssets);
+            AddAssets(assets, files, DeveloperBoardPath + "/", ["app.js", "styles.css"]);
+            assets.Add(BoardPath, Html(ReplaceMarker(files, DeveloperPagePath, "<!-- physical display hooks -->", ReceiverHooks)));
+            return assets;
         }
 
-        foreach (var path in new[] { "/operations/hybrid/snapshot.js", "/operations/hybrid/ui.js",
-                     ReceiverDirectory + "fit.js", ReceiverDirectory + "compat.js", ReceiverDirectory + "heartbeat.js" })
-            assets.Add(path, new(Read(files, path), "text/javascript; charset=utf-8"));
-
-        foreach (var name in new[] { "fit.css", "compat.css" })
-            assets.Add(ReceiverDirectory + name, new(Read(files, ReceiverDirectory + name), "text/css; charset=utf-8"));
-
+        AddAssets(assets, files, OverviewDirectory, OverviewAssets);
+        AddAssets(assets, files, HybridDirectory, ["snapshot.js"]);
+        AddAssets(assets, files, ReceiverDirectory, ["compat.css"]);
         const string profilePath = OverviewDirectory + "display-profiles.v1.json";
         assets.Add(profilePath, new(C2DisplayProjection.SerializeProfiles(Read(files, profilePath), Id),
             "application/json; charset=utf-8"));
         assets.Add(OverviewDirectory + "information-manifest.v1.json",
             new(OverviewSelection.Default.ManifestJson, "application/json; charset=utf-8"));
-        assets.Add("/display", Html(ReplaceMarker(files, ReceiverDirectory + "index.html", "__PROFILE_PATH__", BoardPath)));
         const string module = "<script type=\"module\" src=\"/operations/overview/main.js\"></script>";
-        assets.Add(BoardPath, Html(ReplaceMarker(files, OverviewDirectory + "display.html", module, ReceiverHooks + "\n  " + module)));
+        const string styles = "<link rel=\"stylesheet\" href=\"/operations/physical-display/compat.css\">";
+        assets.Add(BoardPath, Html(ReplaceMarker(files, OverviewDirectory + "display.html", module,
+            styles + "\n  " + ReceiverHooks + "\n  " + module)));
         return assets;
     }
 
-    internal DisplayFeed Overview(OperationsCollector collector)
+    internal DisplayFeed Overview(OperationsCollector collector, int? officeTemperaturePointId = null)
     {
         var snapshot = collector.OverviewSnapshot();
-        return new(C2DisplayProjection.ProjectOverview(snapshot), snapshot.ServerTime);
+        var data = this == DeveloperOverview
+            ? DeveloperDisplayProjection.ProjectOverview(snapshot, officeTemperaturePointId)
+            : C2DisplayProjection.ProjectOverview(snapshot);
+        return new(data, snapshot.ServerTime);
     }
 
     internal DisplayFeed? Claude(OperationsCollector collector)
@@ -89,6 +117,17 @@ internal sealed class PhysicalDisplayProfile
     }
 
     private static PhysicalDisplayAsset Html(string text) => new(Encoding.UTF8.GetBytes(text), "text/html; charset=utf-8");
+
+    private static void AddAssets(Dictionary<string, PhysicalDisplayAsset> assets, IFileProvider files,
+        string directory, IEnumerable<string> names)
+    {
+        foreach (var name in names)
+        {
+            var path = directory + name;
+            assets.Add(path, new(Read(files, path), name.EndsWith(".js", StringComparison.Ordinal)
+                ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8"));
+        }
+    }
 
     private static string ReplaceMarker(IFileProvider files, string path, string marker, string replacement)
     {

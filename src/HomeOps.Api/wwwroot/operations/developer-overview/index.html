@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Developer Overview · Operations Center</title>
+  <link rel="stylesheet" href="/operations/developer-overview/styles.css">
+  <!-- physical display hooks -->
+  <script type="module" src="/operations/developer-overview/app.js"></script>
+</head>
+<body>
+  <main id="board" aria-label="Developer Overview">
+    <header class="status-bar" aria-label="Office status">
+      <time class="clock-value" id="clock" aria-label="Stockholm time"></time>
+      <div class="office-weather">
+        <div class="status-reading" id="indoor"><span>Indoor</span><strong>—</strong></div>
+        <div class="status-reading" id="outdoor"><span>Outdoor</span><strong>—</strong></div>
+        <span id="weather-symbol" class="weather-symbol" role="img" aria-label="Weather unavailable">—</span>
+      </div>
+      <div id="connection" class="connection" data-connection="waiting" role="status" aria-label="Connecting to HomeOps">
+        <span class="connection-dot" aria-hidden="true"></span>HomeOps
+      </div>
+    </header>
+    <div class="capacity-row" aria-label="AI capacity">
+      <div class="capacity-panels">
+        <section class="panel capacity-panel" id="codex-capacity" aria-labelledby="codex-capacity-title">
+          <div class="panel-header"><h2 id="codex-capacity-title">Codex <span>· 7 days</span></h2><span class="quality"></span></div>
+          <div class="capacity-body"></div>
+        </section>
+        <section class="panel capacity-panel" id="claude-short" aria-labelledby="claude-short-title">
+          <div class="panel-header"><h2 id="claude-short-title">Claude <span>· 5 hours</span></h2><span class="quality"></span></div>
+          <div class="capacity-body"></div>
+        </section>
+        <section class="panel capacity-panel" id="claude-long" aria-labelledby="claude-long-title">
+          <div class="panel-header"><h2 id="claude-long-title">Claude <span>· 7 days</span></h2><span class="quality"></span></div>
+          <div class="capacity-body"></div>
+        </section>
+      </div>
+      <footer class="credits" aria-label="Credits and extra usage">
+        <div><span>Codex credits</span><strong id="codex-credits">—</strong></div>
+        <div><span>Codex reset credits</span><strong id="codex-reset-credits">—</strong></div>
+        <div><span>Claude extra</span><strong id="claude-extra">—</strong></div>
+      </footer>
+    </div>
+    <div class="activity-row" aria-label="Development activity and API costs">
+      <section class="panel activity-panel" id="codex-activity" aria-labelledby="codex-activity-title">
+        <div class="panel-header"><h2 id="codex-activity-title">Codex Activity</h2><span class="quality"></span></div>
+        <div class="summary"></div>
+        <div class="chart"></div>
+      </section>
+      <section class="panel activity-panel" id="wakatime" aria-labelledby="wakatime-title">
+        <div class="panel-header"><h2 id="wakatime-title">WakaTime</h2><span class="quality"></span></div>
+        <div class="summary"></div>
+        <div class="chart"></div>
+      </section>
+      <section class="panel activity-panel" id="commits" aria-labelledby="commits-title">
+        <div class="panel-header"><h2 id="commits-title">Commits</h2><span class="quality"></span></div>
+        <div class="summary commit-summary"></div>
+        <div class="chart"></div>
+      </section>
+      <section class="panel activity-panel" id="openai" aria-labelledby="openai-title">
+        <div class="panel-header"><h2 id="openai-title">OpenAI API</h2><span class="quality"></span></div>
+        <div class="summary cost-summary"></div>
+        <div class="chart"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

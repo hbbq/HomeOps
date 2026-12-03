@@ -1,5 +1,8 @@
 using System.Text.Json;
 using HomeOps.Api.Operations;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace HomeOps.Api.Tests;
@@ -108,6 +111,84 @@ public sealed class CodexActivityTests : IDisposable
     }
 
     [Fact]
+    public async Task FourteenDayHistoryStartsAtStockholmMidnightAndKeepsTheLegacyWeek()
+    {
+        Directory.CreateDirectory(_temp);
+        var file = Path.Combine(_temp, "rollout-history.jsonl");
+        var project = Path.Combine(_temp, "BQ", "HomeOps");
+        var now = DateTimeOffset.Parse("2026-03-29T22:30:00Z"); // 00:30 on March 30 after the DST change.
+        var start = DateTimeOffset.Parse("2026-03-16T23:00:00Z"); // 00:00 on March 17 before the DST change.
+        var rows = new[]
+        {
+            Session(Guid.NewGuid(), project, start.AddMinutes(-2)),
+            Usage(start.AddTicks(-1), Tokens(100, 0), Tokens(100, 0)),
+            Usage(start, Tokens(200, 0), Tokens(100, 0)),
+            Usage(now, Tokens(300, 0), Tokens(100, 0))
+        };
+        await File.WriteAllTextAsync(file, string.Join('\n', rows) + "\n");
+        var scan = await CodexActivityRollout.AdvanceAsync(file, now, null, Mapping(), now, 1024 * 1024, default);
+        var data = CodexActivityProjection.Build([scan.State, scan.State], now, true, null);
+
+        Assert.True(data.FourteenDayHistoryComplete);
+        Assert.Equal(14, data.FourteenDayHistory.Length);
+        Assert.Equal(new DateOnly(2026, 3, 17), data.FourteenDayHistory[0].Date);
+        Assert.Equal(new DateOnly(2026, 3, 30), data.FourteenDayHistory[^1].Date);
+        Assert.Equal(100, data.FourteenDayHistory[0].Tokens);
+        Assert.Equal(0, data.FourteenDayHistory[1].Tokens);
+        Assert.Equal(200, data.FourteenDayHistory.Sum(day => day.Tokens));
+        Assert.Equal(100, data.TodayTokens);
+        Assert.Equal(100, data.SevenDayTokens);
+        Assert.Equal(7, data.Days.Length);
+        Assert.DoesNotContain("FourteenDayHistory", JsonSerializer.Serialize(data));
+
+        var incomplete = CodexActivityProjection.Build([scan.State], now, true, null, historyComplete: false);
+        Assert.False(incomplete.FourteenDayHistoryComplete);
+        Assert.Empty(incomplete.FourteenDayHistory);
+        Assert.True(incomplete.IsComplete);
+        Assert.Equal(100, incomplete.SevenDayTokens);
+    }
+
+    [Fact]
+    public async Task RebuildsTheOldCheckpointWithPreviouslyPrunedDays()
+    {
+        Directory.CreateDirectory(_temp);
+        var root = Path.Combine(_temp, "sessions");
+        var workspace = Path.Combine(_temp, "BQ");
+        var worktrees = Path.Combine(_temp, "AgentWork");
+        var checkpointPath = Path.Combine(_temp, "codex-activity-v1.json");
+        var project = Path.Combine(workspace, "HomeOps");
+        var start = Now.AddDays(-12);
+        const string filename = "rollout-history.jsonl";
+        Directory.CreateDirectory(root);
+        var file = Path.Combine(root, filename);
+        await File.WriteAllTextAsync(file, string.Join('\n', Session(Guid.NewGuid(), project, start.AddMinutes(-1)),
+            Usage(start, Tokens(100, 0), Tokens(100, 0)), Usage(Now, Tokens(200, 0), Tokens(100, 0))) + "\n");
+        File.SetLastWriteTimeUtc(file, Now.UtcDateTime);
+        var previous = await Read(file, null, Mapping());
+        previous.Buckets.RemoveAll(bucket => bucket.Date < CodexActivityProjection.LocalDate(Now.AddDays(-9)));
+        var old = new CodexActivityCheckpoint(CodexActivitySource.Digest(string.Join('\n', root, workspace, worktrees)),
+            new() { [CodexActivitySource.Digest(filename)] = previous });
+        await File.WriteAllTextAsync(checkpointPath, JsonSerializer.Serialize(old));
+
+        var settings = Options.Create(new OperationsOptions
+        {
+            CodexActivity = new CodexActivityOptions
+            {
+                SessionsPath = root, WorkspacePath = workspace, WorktreesPath = worktrees,
+                CheckpointPath = checkpointPath, IncludeAccountUsage = false
+            }
+        });
+        var source = new CodexActivitySource(settings, new TestEnvironment(_temp), new FixedClock(), new NoAppServer());
+        var reading = await source.ReadAsync(default);
+        var data = Assert.IsType<CodexActivityData>(reading.Data);
+        Assert.True(data.FourteenDayHistoryComplete);
+        Assert.Equal(100, data.FourteenDayHistory.Single(day => day.Date == CodexActivityProjection.LocalDate(start)).Tokens);
+        Assert.Equal(100, data.TodayTokens);
+        var migrated = JsonSerializer.Deserialize<CodexActivityCheckpoint>(await File.ReadAllTextAsync(checkpointPath));
+        Assert.NotEqual(old.Configuration, migrated!.Configuration);
+    }
+
+    [Fact]
     public void MapsWorkspaceRootRepoAndWorktreeWithoutGuessingExternalNames()
     {
         var projects = Mapping();
@@ -177,5 +258,24 @@ public sealed class CodexActivityTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(_temp)) Directory.Delete(_temp, recursive: true);
+    }
+
+    private sealed class FixedClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class TestEnvironment(string path) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Test";
+        public string ApplicationName { get; set; } = "HomeOps.Tests";
+        public string ContentRootPath { get; set; } = path;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    private sealed class NoAppServer : ICodexAppServer
+    {
+        public Task<JsonElement?> ReadRateLimitsAsync(CancellationToken cancellationToken) => Task.FromResult<JsonElement?>(null);
+        public Task<JsonElement?> ReadAccountUsageAsync(CancellationToken cancellationToken) => Task.FromResult<JsonElement?>(null);
     }
 }

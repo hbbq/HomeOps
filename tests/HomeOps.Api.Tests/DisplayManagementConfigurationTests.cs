@@ -27,11 +27,31 @@ public sealed class DisplayManagementConfigurationTests
         Assert.Equal(Kontor, slot.LiveSettings);
         Assert.Equal(Kontor, slot.Settings);
         Assert.False(slot.RestartRequired);
-        Assert.Equal(new("overview-c2", "Overview C2"), Assert.Single(catalog.Profiles));
+        Assert.Collection(catalog.Profiles,
+            profile => Assert.Equal(new("overview-c2", "Overview C2"), profile),
+            profile => Assert.Equal(new("developer-overview", "Developer Overview"), profile));
         Assert.Empty(management.StartupOverrides);
         Assert.True(management.RequiresMotionSensor(slot.Id));
         Assert.Equal("true", bootstrap["PhysicalDisplay:Enabled"]);
         Assert.Equal("auto", bootstrap["PhysicalDisplay:Presence:Mode"]);
+    }
+
+    [Fact]
+    public void DeveloperOverviewSelectionPreservesTheExistingDisplayAndPresenceSettings()
+    {
+        using var root = new StoreRoot();
+        var bootstrap = Bootstrap();
+        var management = DisplayManagementConfiguration.Load(bootstrap, root.Path);
+        var updated = Kontor with { Profile = "developer-overview" };
+
+        Assert.Equal(new("saved", true), management.Save("default", updated));
+        Assert.Equal(Kontor, Assert.Single(management.Catalog().Displays).LiveSettings);
+
+        var reloaded = DisplayManagementConfiguration.Load(bootstrap, root.Path);
+        var live = Assert.Single(reloaded.Catalog().Displays);
+        Assert.Equal(updated, live.LiveSettings);
+        Assert.False(live.RestartRequired);
+        Assert.DoesNotContain(reloaded.StartupOverrides, item => item.Key.EndsWith(":Mode", StringComparison.Ordinal));
     }
 
     [Fact]
