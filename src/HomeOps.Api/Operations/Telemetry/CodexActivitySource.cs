@@ -1,9 +1,12 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
 
 namespace HomeOps.Api.Operations;
+
+internal enum CodexActivityLocalMode { Legacy, Shadow, Shared }
 
 internal sealed class CodexActivityOptions : OperationsSourceOptions
 {
@@ -11,6 +14,8 @@ internal sealed class CodexActivityOptions : OperationsSourceOptions
     public string WorkspacePath { get; set; } = "../../../";
     public string WorktreesPath { get; set; } = "../../../../AgentWork";
     public string CheckpointPath { get; set; } = "App_Data/operations/codex-activity-v1.json";
+    public string ShadowReportPath { get; set; } = "App_Data/operations/codex-activity-shadow-v1.json";
+    public CodexActivityLocalMode LocalMode { get; set; } = CodexActivityLocalMode.Legacy;
     public bool IncludeAccountUsage { get; set; } = true;
 }
 
@@ -18,7 +23,9 @@ internal sealed class CodexActivitySource(
     IOptions<OperationsOptions> settings,
     IHostEnvironment environment,
     TimeProvider timeProvider,
-    ICodexAppServer appServer) : IOperationsSource
+    ICodexAppServer appServer,
+    CodexActivityHistoryAdapter? history = null,
+    ILogger<CodexActivitySource>? logger = null) : IOperationsSource
 {
     private static readonly EnumerationOptions Enumeration = new()
     {
@@ -33,6 +40,8 @@ internal sealed class CodexActivitySource(
     private readonly CodexActivityOptions options = settings.Value.CodexActivity;
     private CodexActivityCheckpoint? checkpoint;
     private CodexActivityAccount? account;
+    internal long LastLegacyScanBytes { get; private set; }
+    internal long LastLegacyCheckpointBytes { get; private set; }
 
     public string Key => "codexActivity";
     public OperationsSourceOptions Options => options;
@@ -41,6 +50,68 @@ internal sealed class CodexActivitySource(
     {
         var now = timeProvider.GetUtcNow();
         var accountTask = TryReadAccountAsync(now, cancellationToken);
+        LastLegacyScanBytes = 0;
+        LastLegacyCheckpointBytes = 0;
+
+        if (options.LocalMode == CodexActivityLocalMode.Shared)
+        {
+            var data = ReadShared(now, cancellationToken);
+            return new(data with { Account = await accountTask }, data.ObservedThrough);
+        }
+
+        if (options.LocalMode != CodexActivityLocalMode.Shadow)
+            return await ReadLegacyAsync(now, accountTask, cancellationToken);
+
+        var legacyTask = TimedLegacyAsync();
+        var sharedStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        var shared = ReadShared(now, cancellationToken);
+        var sharedElapsed = System.Diagnostics.Stopwatch.GetElapsedTime(sharedStart);
+        var (legacy, legacyElapsed) = await legacyTask;
+        if (legacy.Data is CodexActivityData legacyData)
+        {
+            try
+            {
+                await CodexActivityShadowReport.SaveAsync(options.ShadowReportPath, environment, now, legacyData, shared,
+                    LastLegacyScanBytes, LastLegacyCheckpointBytes, legacyElapsed, sharedElapsed, cancellationToken);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                logger?.LogWarning("Could not save the Codex Activity shadow report ({FailureType})", exception.GetType().Name);
+            }
+        }
+        return legacy;
+
+        async Task<(OperationsReading Reading, TimeSpan Elapsed)> TimedLegacyAsync()
+        {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            var reading = await ReadLegacyAsync(now, accountTask, cancellationToken);
+            return (reading, System.Diagnostics.Stopwatch.GetElapsedTime(start));
+        }
+    }
+
+    private CodexActivityData ReadShared(DateTimeOffset now, CancellationToken token)
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            return history?.Read(now, null, token) ?? UnknownShared("historyNotConfigured");
+        }
+        catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            logger?.LogWarning("Could not read the shared Codex Activity history ({FailureType})", exception.GetType().Name);
+            return UnknownShared("historyUnavailable");
+        }
+    }
+
+    private static CodexActivityData UnknownShared(string reason) => CodexActivityProjection.Unknown(null) with
+    {
+        UsesSharedHistory = true,
+        CoverageReasons = [reason]
+    };
+
+    private async Task<OperationsReading> ReadLegacyAsync(DateTimeOffset now, Task<CodexActivityAccount?> accountTask,
+        CancellationToken cancellationToken)
+    {
         var contentRoot = environment.ContentRootPath;
         var path = options.SessionsPath;
         if (string.IsNullOrWhiteSpace(path))
@@ -103,6 +174,7 @@ internal sealed class CodexActivitySource(
                 var result = await CodexActivityRollout.AdvanceAsync(candidate.FullName, candidate.LastWriteTimeUtc, state,
                     mapper, now, remaining, cancellationToken);
                 remaining -= result.ScannedBytes;
+                LastLegacyScanBytes += result.ScannedBytes;
                 copied[key] = result.State;
                 changed |= result.State != state;
                 if (result.BudgetExhausted) MarkIncomplete(candidate.LastWriteTimeUtc);
@@ -126,7 +198,7 @@ internal sealed class CodexActivitySource(
 
         var next = new CodexActivityCheckpoint(configuration, copied);
         if (changed && storage is not null)
-            await SaveAsync(storage, next, cancellationToken);
+            LastLegacyCheckpointBytes = await SaveAsync(storage, next, cancellationToken);
         checkpoint = next;
         var accountProjection = await accountTask;
         var verified = copied.Values.Where(row => row.SessionHash is not null).ToArray();
@@ -190,19 +262,22 @@ internal sealed class CodexActivitySource(
         return new(configuration, new(StringComparer.Ordinal));
     }
 
-    private static async Task SaveAsync(string path, CodexActivityCheckpoint index, CancellationToken token)
+    private static async Task<long> SaveAsync(string path, CodexActivityCheckpoint index, CancellationToken token)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
+            long bytes;
             await using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 64 * 1024, FileOptions.Asynchronous))
             {
                 await JsonSerializer.SerializeAsync(stream, index, cancellationToken: token);
                 await stream.FlushAsync(token);
+                bytes = stream.Length;
             }
             File.Move(pending, path, overwrite: true);
+            return bytes;
         }
         finally
         {

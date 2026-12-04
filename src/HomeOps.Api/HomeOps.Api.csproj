@@ -17,6 +17,8 @@
                       LogicalName="PhysicalDisplayAdmin.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Operations/Telemetry/Codex/MonitorAssets/*"
                       LogicalName="HomeOps.CodexMonitor.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Operations/Telemetry/Codex/Analytics/Assets/*"
+                      LogicalName="HomeOps.CodexAnalytics.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../docs/operations-center/overview-information-manifest.v1.json"
                       LogicalName="OverviewInformationManifest" />
   </ItemGroup>

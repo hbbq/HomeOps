@@ -149,6 +149,13 @@ var codexMonitorEnabled = operationsEnabled && builder.Configuration.GetValue("O
 if (codexMonitorEnabled)
     builder.Services.AddCodexMonitor(builder.Configuration);
 
+var codexAnalyticsEnabled = operationsEnabled && builder.Configuration.GetValue("Operations:CodexAnalytics:Enabled", false);
+if (codexAnalyticsEnabled)
+    builder.Services.AddCodexAnalytics(builder.Configuration);
+else if (operationsEnabled && builder.Configuration.GetValue("Operations:CodexActivity:LocalMode", CodexActivityLocalMode.Legacy)
+    != CodexActivityLocalMode.Legacy)
+    builder.Services.AddCodexHistory(builder.Configuration);
+
 builder.Services.AddSystemTimeProvider();
 builder.Services.AddSingleton<AcquisitionHealthMonitor>();
 builder.Services.AddSingleton<SmartThingsMotionMonitor>();
@@ -194,7 +201,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await db.Database.MigrateAsync();
 }
 
-if (codexMonitorEnabled)
+if (codexMonitorEnabled || codexAnalyticsEnabled)
     app.ProtectCodexMonitor(builder.Configuration.GetValue("Operations:CodexMonitor:LocalHttpsPort", 54109));
 
 app.RestrictOverviewToLoopback();
@@ -210,6 +217,8 @@ app.MapGet("/", () => Results.Ok(new ServiceInfoResponse("HomeOps", "v1")))
 app.MapHomeOpsEndpoints();
 if (codexMonitorEnabled)
     app.MapCodexMonitor();
+if (codexAnalyticsEnabled)
+    app.MapCodexAnalytics();
 if (operationsEnabled)
 {
     app.MapOperationsCenter();

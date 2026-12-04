@@ -134,8 +134,10 @@ function start() {
   const entryNodes = new Map();
   const groupNodes = new Map();
   const sectionNodes = new Map();
+  const linkedThread = new URLSearchParams(globalThis.location?.search).get('thread');
   const state = {
-    snapshot: null, tree: null, selected: null, detail: null, detailError: false, connected: false,
+    snapshot: null, tree: null, selected: /^[0-9a-f]{24}$/.test(linkedThread ?? '') ? linkedThread : null,
+    detail: null, detailError: false, connected: false,
     inFlight: false, timer: null, request: null, detailRequested: false, now: Date.now(),
   };
   const displayName = thread => thread.parentId
@@ -628,7 +630,7 @@ function start() {
         state.now = Date.parse(snapshot.generatedAt);
         if (!Number.isFinite(state.now)) state.now = Date.now();
         state.connected = true;
-        if (selectedWasVisible) visiblePath();
+        if (selectedWasVisible || (previousRevision === undefined && state.selected)) visiblePath();
         renderHeader(snapshot);
         renderSessions();
         if (state.selected) {

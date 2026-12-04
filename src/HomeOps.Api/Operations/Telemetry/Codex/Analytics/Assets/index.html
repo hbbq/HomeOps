@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Codex Analytics · HomeOps</title>
+  <link rel="stylesheet" href="/operations/codex-analytics/styles.css">
+  <script type="module" src="/operations/codex-analytics/app.js"></script>
+</head>
+<body>
+  <header class="top"><div class="top-inner">
+    <a class="brand" href="/operations/overview">HomeOps</a>
+    <a class="monitor" href="/operations/codex-agent-monitor">Agent Monitor</a>
+  </div></header>
+  <main>
+    <div class="page-heading"><h1>Codex Analytics</h1><p id="status" role="status">Hämtar historik …</p></div>
+    <nav class="analysis-sections" aria-label="Analysområden">
+      <button id="usage-view" type="button" aria-pressed="true" aria-controls="results">Lokal användning</button>
+      <button id="capacity-view" type="button" aria-pressed="false" aria-controls="capacity-results">Kontokvot</button>
+      <button id="activity-view" type="button" aria-pressed="false" aria-controls="activity-results">Agentaktivitet</button>
+    </nav>
+    <form id="filters" class="panel controls">
+      <div class="control-heading">
+        <h2>Period</h2>
+        <div class="presets" role="group" aria-label="Snabbval för period">
+          <button type="button" data-days="1">24 timmar</button><button type="button" data-days="7">7 dagar</button><button type="button" data-days="30">30 dagar</button>
+        </div>
+      </div>
+      <div class="fields period-fields">
+        <label>Från (Stockholm)<input name="from" type="datetime-local" step="0.001" required></label>
+        <label>Till (Stockholm)<input name="to" type="datetime-local" step="0.001" required></label>
+      </div>
+      <div id="usage-controls">
+        <div class="fields" id="usage-metrics">
+          <label>Mått<select name="metric" id="metric">
+            <option value="total">Totala tokens</option><option value="input">Input</option><option value="uncachedInput">Okachad input</option>
+            <option value="cachedInput">Cachad input</option><option value="output">Output</option><option value="reasoning">Reasoning</option>
+            <option value="responses">Verifierade modellsvar</option><option value="estimatedCredits">Uppskattade credits</option>
+          </select></label>
+          <label>Upplösning<select name="bucket"><option value="auto">Automatisk</option><option value="hour">Timme</option><option value="day">Dag</option><option value="week">Vecka</option><option value="month">Månad</option></select></label>
+        </div>
+        <label class="check"><input name="compare" type="checkbox"> Jämför två perioder</label>
+        <div class="fields compare-fields" id="comparison-fields" hidden>
+          <label>Jämför från<input name="compareFrom" type="datetime-local" step="0.001" disabled></label>
+          <label>Jämför till<input name="compareTo" type="datetime-local" step="0.001" disabled></label>
+          <button type="button" id="previous-period">Använd föregående period</button>
+        </div>
+        <div class="fields" id="dimensions">
+          <label>Projekt<select name="project"><option value="">Alla projekt</option></select></label>
+          <label data-usage-only>Trådtyp<select name="relation"><option value="">Alla trådtyper</option></select></label>
+          <label data-usage-only>Modell<select name="model"><option value="">Alla modeller</option></select></label>
+          <label data-usage-only>Reasoning effort<select name="effort"><option value="">Alla nivåer</option></select></label>
+          <label data-usage-only>Hastighetsläge<select name="speed"><option value="">Alla hastighetslägen</option></select></label>
+          <label data-usage-only>Agentroll<select name="role"><option value="">Alla roller</option></select></label>
+          <label data-usage-only>Agentträd<input name="root" type="text" maxlength="24" pattern="[0-9a-f]{24}" placeholder="Välj i sessionslistan"></label>
+          <label data-usage-only>Session<input name="session" type="text" maxlength="24" pattern="[0-9a-f]{24}" placeholder="Välj i sessionslistan"></label>
+        </div>
+      </div>
+      <div class="buttons"><button class="primary" type="submit" id="show-analysis">Visa analys</button><button type="button" id="clear-filters">Rensa filter</button></div>
+    </form>
+
+    <section id="history-import" class="panel import-panel" aria-labelledby="import-heading">
+      <div class="section-header"><h2 id="import-heading">Historikimport</h2><button type="button" id="pause" disabled>Pausa import</button></div>
+      <progress id="progress" max="1" value="0" aria-label="Importerad filvolym"></progress>
+      <div class="import-info"><span id="import-progress">Inväntar inventering</span><span id="history-range"></span></div>
+      <p class="muted" id="import-reasons" hidden></p>
+    </section>
+
+    <p id="error" class="error" role="alert" hidden></p>
+    <div id="results" hidden>
+      <section id="summary" class="summary" aria-label="Nyckeltal"></section>
+      <section id="credit-method" class="panel" aria-label="Prislista och beräkning" hidden></section>
+      <section class="panel chart" aria-labelledby="chart-heading">
+        <div class="section-header"><h2 id="chart-heading">Förbrukning över tid</h2><span id="resolution" class="muted"></span></div>
+        <div class="legend" id="legend"></div>
+        <p id="chart-note" class="muted"></p>
+        <canvas id="timeline" role="img" aria-label="Tidsserie. Alla värden finns även i tabellen nedan."></canvas>
+        <details><summary>Visa mätvärden i tabell</summary><div id="time-table" class="table-wrap"></div></details>
+      </section>
+      <div id="distributions" class="distribution-grid"></div>
+      <section class="panel" aria-labelledby="sessions-heading">
+        <div class="section-header"><h2 id="sessions-heading">Sessioner</h2>
+          <label id="session-period-label" hidden>Period<select id="session-period"><option value="primary">Vald period</option><option value="comparison">Jämförelseperiod</option></select></label>
+        </div>
+        <div id="sessions" class="table-wrap"></div>
+        <button id="load-more" type="button" hidden>Visa fler sessioner</button>
+        <div id="session-details" hidden></div>
+      </section>
+    </div>
+    <section id="capacity-results" aria-label="Kontokvot" hidden>
+      <div id="capacity-content"></div>
+    </section>
+    <section id="activity-results" aria-label="Agentaktivitet" hidden>
+      <div id="activity-content"></div>
+    </section>
+  </main>
+</body>
+</html>

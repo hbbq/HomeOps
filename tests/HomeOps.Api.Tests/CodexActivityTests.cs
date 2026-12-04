@@ -1,5 +1,8 @@
 using System.Text.Json;
 using HomeOps.Api.Operations;
+using HomeOps.Api.Operations.Telemetry.Codex;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -219,6 +222,131 @@ public sealed class CodexActivityTests : IDisposable
         Assert.DoesNotContain("must stay internal", JsonSerializer.Serialize(data));
     }
 
+    [Fact]
+    public async Task ShadowPublishesLegacyAndWritesOnePrivateComparisonUsingTheSameCutoff()
+    {
+        var root = Path.Combine(_temp, "sessions");
+        Directory.CreateDirectory(root);
+        await File.WriteAllTextAsync(Path.Combine(root, "rollout-shadow.jsonl"),
+            Session(Guid.NewGuid(), _temp, Now.AddMinutes(-10)) + "\n" +
+            Usage(Now.AddMinutes(-5), Tokens(100, 20, 10, 4), Tokens(100, 20, 10, 4)) + "\n");
+        var environment = new TestEnvironment(_temp);
+        var operations = new OperationsOptions
+        {
+            CodexActivity = new CodexActivityOptions
+            {
+                LocalMode = CodexActivityLocalMode.Shadow, SessionsPath = root,
+                WorkspacePath = _temp, WorktreesPath = _temp,
+                CheckpointPath = "legacy.json", ShadowReportPath = "shadow.json"
+            }
+        };
+        var provider = new AccountServer();
+        var store = new CodexAnalyticsStore(Options.Create(new CodexAnalyticsOptions { DatabasePath = "history.db" }), environment);
+        var source = new CodexActivitySource(Options.Create(operations), environment, new FixedClock(), provider,
+            new CodexActivityHistoryAdapter(store));
+
+        var reading = await source.ReadAsync(default);
+        var data = Assert.IsType<CodexActivityData>(reading.Data);
+        Assert.False(data.UsesSharedHistory);
+        Assert.Equal(120, data.TodayTokens);
+        Assert.Equal(77, data.Account!.LifetimeTokens);
+        Assert.Equal(1, provider.Reads);
+        Assert.True(source.LastLegacyScanBytes > 0);
+        using var report = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(_temp, "shadow.json")));
+        Assert.Equal(Now, report.RootElement.GetProperty("asOf").GetDateTimeOffset());
+        Assert.Equal(14, report.RootElement.GetProperty("daily").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, report.RootElement.GetProperty("today").GetProperty("delta").ValueKind);
+
+        operations.CodexActivity.LocalMode = CodexActivityLocalMode.Legacy;
+        var rollback = new CodexActivitySource(Options.Create(operations), environment, new FixedClock(), provider);
+        Assert.Equal(120, Assert.IsType<CodexActivityData>((await rollback.ReadAsync(default)).Data).TodayTokens);
+    }
+
+    [Fact]
+    public async Task UnavailableSharedHistoryKeepsProviderUsageAndNeverStartsLegacyScan()
+    {
+        Directory.CreateDirectory(Path.Combine(_temp, "invalidDb"));
+        var environment = new TestEnvironment(_temp);
+        var operations = Options.Create(new OperationsOptions
+        {
+            CodexActivity = new CodexActivityOptions
+            {
+                LocalMode = CodexActivityLocalMode.Shared, SessionsPath = _temp, CheckpointPath = "legacy.json"
+            }
+        });
+        var provider = new AccountServer();
+        var store = new CodexAnalyticsStore(Options.Create(new CodexAnalyticsOptions { DatabasePath = "invalidDb" }), environment);
+        var source = new CodexActivitySource(operations, environment, new FixedClock(), provider, new CodexActivityHistoryAdapter(store));
+
+        var reading = await source.ReadAsync(default);
+        var data = Assert.IsType<CodexActivityData>(reading.Data);
+        Assert.True(data.UsesSharedHistory);
+        Assert.False(data.IsComplete);
+        Assert.Null(data.TodayTokens);
+        Assert.Null(data.SevenDayBreakdown);
+        Assert.Empty(data.Days);
+        Assert.Null(reading.ObservedAt);
+        Assert.Equal(77, data.Account!.LifetimeTokens);
+        Assert.Equal(1, provider.Reads);
+        Assert.Equal(0, source.LastLegacyScanBytes);
+        Assert.Equal(0, source.LastLegacyCheckpointBytes);
+        Assert.False(File.Exists(Path.Combine(_temp, "legacy.json")));
+    }
+
+    [Fact]
+    public async Task SharedModeRunsTheImporterWithAnalyticsPageDisabled()
+    {
+        var sessions = Path.Combine(_temp, "sessions");
+        Directory.CreateDirectory(sessions);
+        var id = Guid.NewGuid();
+        var file = Path.Combine(sessions, $"rollout-{Now:yyyy-MM-dd'T'HH-mm-ss}-{id:D}.jsonl");
+        var response = JsonSerializer.Serialize(new
+        {
+            timestamp = Now.AddMinutes(-1), type = "token_usage_record", payload = new
+            {
+                thread_id = id, response_id = "shared-disabled-page-reply", model = "gpt-6.2-astra",
+                usage = new { input_tokens = 20, output_tokens = 4, cached_input_tokens = 2, reasoning_output_tokens = 1, total_tokens = 24 }
+            }
+        });
+        await File.WriteAllTextAsync(file, Session(id, _temp, Now.AddMinutes(-2)) + "\n" + response + "\n");
+        File.SetLastWriteTimeUtc(file, Now.AddMinutes(-1).UtcDateTime);
+
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = _temp });
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Operations:CodexActivity:LocalMode"] = "Shared",
+            ["Operations:CodexAnalytics:Enabled"] = "false",
+            ["Operations:CodexAnalytics:CodexHome"] = _temp,
+            ["Operations:CodexAnalytics:DatabasePath"] = "headless.sqlite",
+            ["Operations:CodexMonitor:WorkspacePath"] = _temp,
+            ["Operations:CodexMonitor:WorktreesPath"] = _temp
+        });
+        builder.Services.AddOptions<OperationsOptions>().Bind(builder.Configuration.GetSection("Operations"));
+        builder.Services.AddOptions<CodexMonitorOptions>().Bind(builder.Configuration.GetSection(CodexMonitorOptions.Section));
+        builder.Services.AddSingleton<TimeProvider>(new FixedClock());
+        builder.Services.AddCodexHistory(builder.Configuration);
+        using var host = builder.Build();
+        await host.StartAsync();
+        try
+        {
+            var history = host.Services.GetRequiredService<CodexActivityHistoryAdapter>();
+            CodexActivityData? data = null;
+            for (var attempt = 0; attempt < 30; attempt++)
+            {
+                data = history.Read(Now, null);
+                if (data.TodayTokens == 24) break;
+                await Task.Delay(100);
+            }
+            Assert.Equal(24, data?.TodayTokens);
+            Assert.DoesNotContain(host.Services.GetServices<IHostedService>(), service => service is CodexQuotaImporter);
+        }
+        finally
+        {
+            await host.StopAsync();
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        }
+    }
+
     private CodexActivityProjects Mapping() =>
         new(Path.Combine(_temp, "BQ"), Path.Combine(_temp, "AgentWork"), ["HomeOps", "AgentController"]);
 
@@ -257,6 +385,7 @@ public sealed class CodexActivityTests : IDisposable
 
     public void Dispose()
     {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         if (Directory.Exists(_temp)) Directory.Delete(_temp, recursive: true);
     }
 
@@ -277,5 +406,17 @@ public sealed class CodexActivityTests : IDisposable
     {
         public Task<JsonElement?> ReadRateLimitsAsync(CancellationToken cancellationToken) => Task.FromResult<JsonElement?>(null);
         public Task<JsonElement?> ReadAccountUsageAsync(CancellationToken cancellationToken) => Task.FromResult<JsonElement?>(null);
+    }
+
+    private sealed class AccountServer : ICodexAppServer
+    {
+        public int Reads { get; private set; }
+        public Task<JsonElement?> ReadRateLimitsAsync(CancellationToken cancellationToken) => Task.FromResult<JsonElement?>(null);
+        public Task<JsonElement?> ReadAccountUsageAsync(CancellationToken cancellationToken)
+        {
+            Reads++;
+            using var json = JsonDocument.Parse("""{"summary":{"lifetimeTokens":77}}""");
+            return Task.FromResult<JsonElement?>(json.RootElement.Clone());
+        }
     }
 }

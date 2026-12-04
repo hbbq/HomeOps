@@ -34,8 +34,7 @@ internal static class DeveloperDisplayProjection
             new
             {
                 codex = Series(codex, today, codex?.Data is CodexActivityData codexData
-                    ? (codexData.FourteenDayHistoryComplete ? codexData.FourteenDayHistory :
-                        codexData.IsComplete ? codexData.Days : []).Select(day => new ValueDay(day.Date, day.Tokens)) : []),
+                    ? CodexDays(codexData) : []),
                 wakaTime = Series(waka, today, waka?.Data is WakaTimeData wakaData
                     ? wakaData.FourteenDayHistory.Select(day => new ValueDay(day.Date, day.Seconds)) : []),
                 localCommits = Series(local, today, local?.Data is LocalGitDevelopmentData localData
@@ -82,6 +81,11 @@ internal static class DeveloperDisplayProjection
 
     private static string MeasurementFreshness(OperationsSourceSnapshot? source, OperationsMeasurement? point) =>
         point is null ? "unknown" : point.Stale ? "stale" : Freshness(source);
+
+    private static IEnumerable<ValueDay> CodexDays(CodexActivityData data) => data.UsesSharedHistory
+        ? data.ComparisonDays.Select(day => new ValueDay(day.Date, day.Breakdown?.TotalTokens, day.Partial))
+        : (data.FourteenDayHistoryComplete ? data.FourteenDayHistory : data.IsComplete ? data.Days : [])
+            .Select(day => new ValueDay(day.Date, day.Tokens));
 
     private static object Series(OperationsSourceSnapshot? source, DateOnly today, IEnumerable<ValueDay> reported)
     {

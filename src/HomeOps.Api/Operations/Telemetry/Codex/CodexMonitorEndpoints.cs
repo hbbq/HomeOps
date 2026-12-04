@@ -25,7 +25,9 @@ internal static class CodexMonitorEndpoints
     {
         app.Use(async (context, next) =>
         {
-            if (context.Request.Path.StartsWithSegments(Page) || context.Request.Path.StartsWithSegments("/api/codex-telemetry"))
+            if (context.Request.Path.StartsWithSegments(Page) ||
+                context.Request.Path.StartsWithSegments(CodexAnalyticsEndpoints.Page) ||
+                context.Request.Path.StartsWithSegments("/api/codex-telemetry"))
             {
                 context.Response.Headers.CacheControl = "no-store";
                 context.Response.Headers["Content-Security-Policy"] =
@@ -104,7 +106,8 @@ internal static class CodexMonitorEndpoints
 
     // The static shell can be opened through a user-clicked link. Its data still requires a same-origin GET.
     private static bool UserOpenedPage(HttpContext context) =>
-        string.Equals(context.Request.Path.Value?.TrimEnd('/'), Page, StringComparison.OrdinalIgnoreCase) &&
+        (string.Equals(context.Request.Path.Value?.TrimEnd('/'), Page, StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(context.Request.Path.Value?.TrimEnd('/'), CodexAnalyticsEndpoints.Page, StringComparison.OrdinalIgnoreCase)) &&
         context.Request.Headers["Sec-Fetch-Mode"] == "navigate" &&
         context.Request.Headers["Sec-Fetch-Dest"] == "document" &&
         context.Request.Headers["Sec-Fetch-User"] == "?1";

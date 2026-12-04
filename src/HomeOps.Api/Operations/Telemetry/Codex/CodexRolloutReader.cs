@@ -26,7 +26,7 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
     private const int TailBytes = 80 * 1024;
     private const int FirstPassBytes = 32 * 1024;
     private const int MaxTaskCharacters = 2 * 1024 * 1024;
-    private const int MarkerBytes = 64;
+    internal const int MarkerBytes = 64;
     private const int MaxFiles = 256;
     private const int MaxResponsesPerFile = 12_000;
     private const int MaxResponses = 80_000;
@@ -122,13 +122,8 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
     private void ReadCandidate(string home, CodexThreadRecord candidate, string path, bool includeText,
         DateTimeOffset now, byte[] buffer, ref int budget, CancellationToken token)
     {
-        var file = VerifiedPath(home, path);
-        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
-            1, FileOptions.RandomAccess);
-        VerifiedPath(home, path);
-        var identity = OperatingSystem.IsWindows() ? WindowsIdentity(stream.SafeFileHandle, file) : null;
+        using var stream = OpenVerified(home, path, out var identity, out var creation);
         var length = stream.Length;
-        var creation = File.GetCreationTimeUtc(file);
         if (!_rollouts.TryGetValue(path, out var state) || !SameId(state.Id, candidate.Id) || state.Creation != creation ||
             state.Identity != identity || length < state.LastLength || !CheckMarker(stream, state.Prefix, ref budget) ||
             !CheckMarker(stream, state.Anchor, ref budget))
@@ -248,7 +243,7 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
         }
     }
 
-    private static int ReadBlock(FileStream stream, Span<byte> buffer, CancellationToken token)
+    internal static int ReadBlock(FileStream stream, Span<byte> buffer, CancellationToken token)
     {
         var count = 0;
         while (count < buffer.Length)
@@ -301,9 +296,7 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
                 return;
             }
 
-            if (owner is null && (state.OwnOrdinal is { } boundary
-                ? Integer(row, "ordinal") is not { } ordinal || ordinal < boundary
-                : state.AmbiguousOrigin))
+            if (owner is null && !CanReadOwnerless(row, state.OwnOrdinal, state.AmbiguousOrigin))
                 return;
 
             switch (type)
@@ -338,19 +331,13 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
 
     private void ReadUsage(JsonElement payload, Rollout state, DateTimeOffset at)
     {
-        var rid = String(payload, "response_id");
-        var usage = Object(payload, "usage");
-        if (rid is null or { Length: > 240 } || Counter(usage, "input_tokens") is not { } input ||
-            Counter(usage, "output_tokens") is not { } output ||
-            Counter(usage, "cached_input_tokens") is not { } cached ||
-            Counter(usage, "reasoning_output_tokens") is not { } reasoning ||
-            Integer(usage, "total_tokens") != input + output || cached > input || reasoning > output)
+        if (ReadResponse(payload, at) is not { } usage)
         {
             state.UsageGap = true;
             return;
         }
 
-        var key = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(rid)).AsSpan(0, 16));
+        var key = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(usage.ResponseId)).AsSpan(0, 16));
         if (state.Responses.Contains(key))
             return;
         if (state.Responses.Count >= MaxResponsesPerFile || _responses >= MaxResponses)
@@ -361,13 +348,13 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
 
         state.Responses.Add(key);
         _responses++;
-        state.Input += input;
-        state.CachedInput += cached;
-        state.Output += output;
-        state.Reasoning += reasoning;
+        state.Input += usage.Input;
+        state.CachedInput += usage.CachedInput;
+        state.Output += usage.Output;
+        state.Reasoning += usage.Reasoning;
         if (state.UsageAt is null || at >= state.UsageAt)
             state.UsageAt = at;
-        if (Label(payload, "model") is { } model && (state.ResponseModelAt is null || at >= state.ResponseModelAt))
+        if (usage.Model is { } model && (state.ResponseModelAt is null || at >= state.ResponseModelAt))
         {
             state.ResponseModel = model;
             state.ResponseModelAt = at;
@@ -376,12 +363,31 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
         Touch(state, at);
     }
 
+    internal static bool CanReadOwnerless(JsonElement row, long? ownOrdinal, bool ambiguousOrigin) =>
+        ownOrdinal is { } boundary ? Integer(row, "ordinal") is { } ordinal && ordinal >= boundary : !ambiguousOrigin;
+
+    internal static CodexHistoryResponse? ReadResponse(JsonElement payload, DateTimeOffset at)
+    {
+        var rid = String(payload, "response_id");
+        var usage = Object(payload, "usage");
+        if (rid is not { Length: > 0 and <= 240 } || rid.Any(char.IsControl) ||
+            Counter(usage, "input_tokens") is not { } input || Counter(usage, "output_tokens") is not { } output ||
+            Counter(usage, "cached_input_tokens") is not { } cached ||
+            Counter(usage, "reasoning_output_tokens") is not { } reasoning ||
+            Integer(usage, "total_tokens") != input + output || cached > input || reasoning > output)
+            return null;
+
+        return new(rid, at, Label(payload, "model"), ReadEffort(payload), input, cached, output, reasoning);
+    }
+
+    internal static string? ReadEffort(JsonElement payload) => Label(payload, "effort") ?? Label(payload, "reasoning_effort");
+
     private static void SetContext(Rollout state, JsonElement payload, DateTimeOffset at)
     {
         if ((state.ContextAt is null || at >= state.ContextAt) && Label(payload, "model") is { } model)
         {
             state.Model = model;
-            state.Effort = Label(payload, "effort") ?? Label(payload, "reasoning_effort");
+            state.Effort = ReadEffort(payload);
             state.ContextAt = at;
             state.ContextTurn = Label(payload, "turn_id");
         }
@@ -600,8 +606,38 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
             usage, tasks, complete && !state.UsageGap, state.ObservedAt);
     }
 
+    internal static FileStream OpenVerified(string home, string path, out FileIdentity? identity, out DateTime creation)
+    {
+        var file = VerifiedPath(home, path);
+        var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            1, FileOptions.RandomAccess);
+        try
+        {
+            VerifiedPath(home, file);
+            identity = OperatingSystem.IsWindows() ? WindowsIdentity(stream.SafeFileHandle, file) : null;
+            creation = File.GetCreationTimeUtc(file);
+            return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
     internal static string VerifiedPath(string home, string path)
     {
+        if (OperatingSystem.IsWindows() && path.StartsWith(@"\\?\", StringComparison.Ordinal))
+        {
+            // SQLite may store the native extended drive path. Refuse device and UNC
+            // namespaces, and names whose meaning could change when the prefix is removed.
+            const int prefixLength = 4;
+            if (path.Length < 7 || !char.IsAsciiLetter(path[4]) || path[5] != ':' || path[6] != '\\' ||
+                path.Contains('/') || path[7..].Split('\\').Any(part => part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ')))
+                throw new ArgumentException("Unsupported extended rollout path.", nameof(path));
+            path = path[prefixLength..];
+        }
+
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
             throw new ArgumentException("Unsupported rollout path.", nameof(path));
 
@@ -643,7 +679,7 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct FileIdentity(ulong Volume, ulong Low, ulong High);
+    internal readonly record struct FileIdentity(ulong Volume, ulong Low, ulong High);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -661,10 +697,10 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
         }
     }
 
-    private static bool CheckMarker(FileStream stream, Marker? marker, ref int budget) =>
+    internal static bool CheckMarker(FileStream stream, Marker? marker, ref int budget) =>
         marker is not { } saved || MakeMarker(stream, saved.Offset, saved.Length, ref budget) == saved;
 
-    private static Marker? MakeMarker(FileStream stream, long offset, int count, ref int budget)
+    internal static Marker? MakeMarker(FileStream stream, long offset, int count, ref int budget)
     {
         if (count == 0 || budget < count)
             return null;
@@ -675,15 +711,15 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
         return new(offset, count, new Guid(SHA256.HashData(bytes[..count]).AsSpan(0, 16)));
     }
 
-    private static JsonElement Object(JsonElement element, string property) =>
+    internal static JsonElement Object(JsonElement element, string property) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) &&
             value.ValueKind == JsonValueKind.Object ? value : default;
 
-    private static string? String(JsonElement element, string property) =>
+    internal static string? String(JsonElement element, string property) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) &&
             value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private static string? Label(JsonElement element, string property) =>
+    internal static string? Label(JsonElement element, string property) =>
         String(element, property) is { Length: > 0 and <= 160 } value && !value.Any(char.IsControl) ? value : null;
 
     private static string? TaskText(JsonElement element, string property) =>
@@ -691,14 +727,14 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
             ? value.Length <= MaxTaskLength ? value : value[..(MaxTaskLength - 1)] + "…"
             : null;
 
-    private static long? Integer(JsonElement element, string property) =>
+    internal static long? Integer(JsonElement element, string property) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) &&
             value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) ? number : null;
 
     private static long? Counter(JsonElement element, string property) =>
         Integer(element, property) is >= 0 and <= 1_000_000_000_000 and var count ? count : null;
 
-    private static DateTimeOffset? Time(JsonElement element, string property) =>
+    internal static DateTimeOffset? Time(JsonElement element, string property) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) &&
             value.ValueKind == JsonValueKind.String && value.TryGetDateTimeOffset(out var stamp) ? stamp : null;
 
@@ -706,9 +742,9 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
         Integer(element, property) is > 0 and <= 253402300799 and var seconds
             ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
 
-    private static bool SameId(string? first, string? second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+    internal static bool SameId(string? first, string? second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
 
-    private readonly record struct Marker(long Offset, int Length, Guid Signature);
+    internal readonly record struct Marker(long Offset, int Length, Guid Signature);
 
     private sealed class Cursor
     {

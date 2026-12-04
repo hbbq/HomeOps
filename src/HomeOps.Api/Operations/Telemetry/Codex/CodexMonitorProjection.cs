@@ -219,6 +219,6 @@ internal static class CodexMonitorProjection
         (value == "/root" || value.StartsWith("/root/", StringComparison.Ordinal)) &&
         !value.Any(char.IsControl) ? value : null;
 
-    private static string PublicId(string id) =>
+    internal static string PublicId(string id) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)))[..24].ToLowerInvariant();
 }

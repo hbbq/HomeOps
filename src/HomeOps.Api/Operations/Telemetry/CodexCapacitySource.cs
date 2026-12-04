@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
@@ -28,7 +29,14 @@ internal sealed record CodexCapacityWindow(string Id, string Label, decimal Used
 internal sealed record CodexCapacityCredits(bool? HasCredits, bool? Unlimited, decimal? Balance);
 internal sealed record CodexCapacitySample(string Source, DateTimeOffset CapturedAt,
     IReadOnlyList<CodexCapacityWindow> Windows, CodexCapacityCredits? Credits, int? ResetCreditsAvailable,
-    bool? OrdinaryUsageAllowed);
+    bool? OrdinaryUsageAllowed)
+{
+    internal string? AccountScope { get; init; }
+}
+internal interface ICodexCapacityObserver
+{
+    void Observe(CodexCapacitySample sample);
+}
 internal sealed record CodexCapacityPoint(DateTimeOffset Timestamp, decimal UsedPercent, string WindowId, string Label)
 {
     public DateTimeOffset? ResetsAt { get; init; }
@@ -42,7 +50,8 @@ internal sealed class CodexCapacitySource(
     IHostEnvironment environment,
     ICodexAppServer server,
     TimeProvider clock,
-    ILogger<CodexCapacitySource> logger) : IOperationsSource
+    ILogger<CodexCapacitySource> logger,
+    ICodexCapacityObserver? observer = null) : IOperationsSource
 {
     private readonly CodexCapacityOptions _options = settings.Value.CodexCapacity;
     private readonly CodexCapacityHistory _history = new();
@@ -80,6 +89,8 @@ internal sealed class CodexCapacitySource(
             events = ObservedChanges(_previousLive, sample.Windows, now);
             _previousLive = sample.Windows;
         }
+
+        observer?.Observe(sample);
 
         var historyPath = string.IsNullOrWhiteSpace(_options.HistoryPath) ? null :
             Path.GetFullPath(_options.HistoryPath, environment.ContentRootPath);
@@ -221,7 +232,10 @@ internal sealed class CodexCapacitySource(
             ? null : new CodexCapacityCredits(hasCredits, unlimited, balance);
         var resetAvailable = Integer(Property(Property(root, "rateLimitResetCredits"), "availableCount"));
         return new CodexCapacitySample(source, capturedAt.ToUniversalTime(), windows.Values.Take(32).ToArray(),
-            credits, resetAvailable, Boolean(Property(root, "ordinaryUsageAllowed")));
+            credits, resetAvailable, Boolean(Property(root, "ordinaryUsageAllowed")))
+        {
+            AccountScope = AccountScope(Text(Property(root, "accountId")))
+        };
 
         void AddBucket(JsonElement bucket, string identifier)
         {
@@ -250,6 +264,14 @@ internal sealed class CodexCapacitySource(
                     used.Value, Math.Max(0, 100m - used.Value), windowMinutes is > 0 ? windowMinutes : null, resetsAt, null));
             }
         }
+    }
+
+    private static string? AccountScope(string? accountId)
+    {
+        if (accountId is not { Length: > 0 and <= 256 } || accountId.Any(char.IsControl) ||
+            string.IsNullOrWhiteSpace(accountId)) return null;
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes("HomeOps/CodexQuota/v1\0" + accountId));
+        return "account-" + Convert.ToHexStringLower(digest.AsSpan(0, 12));
     }
 
     internal static OperationsEvent[] ObservedChanges(IReadOnlyList<CodexCapacityWindow>? previous,

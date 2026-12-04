@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HomeOps.Api.Operations;
 using HomeOps.Api.Operations.Telemetry.Codex;
 using Xunit;
 
@@ -122,6 +123,143 @@ public sealed class CodexMonitorRolloutTests : IDisposable
         Assert.False(batch.Complete);
         Assert.Empty(batch.Threads);
         Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void ReadsWindowsExtendedDrivePathWithoutAcceptingOtherNamespacesOrStreams()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var path = RolloutPath(Root);
+        File.WriteAllText(path, Meta(Root) + Usage(Root, "owner", 100));
+        var prefixed = @"\\?\" + path;
+        var reader = new CodexRolloutReader(_clock);
+        Assert.Equal("complete", Read(reader, Record(Root, prefixed)).Usage?.Coverage);
+        Assert.Equal(100, Read(reader, Record(Root, prefixed)).Usage?.Input);
+        Assert.Single(CodexHistoryRollout.Read(_home, prefixed, null, CodexHistoryRollout.MinByteBudget, default).Responses);
+
+        Assert.Throws<ArgumentException>(() => CodexRolloutReader.VerifiedPath(_home, prefixed + ":alternate"));
+        Assert.Throws<ArgumentException>(() => CodexRolloutReader.VerifiedPath(_home, @"\\?\UNC\server\share\rollout-x.jsonl"));
+        Assert.Throws<ArgumentException>(() => CodexRolloutReader.VerifiedPath(_home, @"\\?\GLOBALROOT\Device\rollout-x.jsonl"));
+        Assert.Throws<ArgumentException>(() => CodexRolloutReader.VerifiedPath(_home, @"\\.\C:\rollout-x.jsonl"));
+        var alias = @"\\?\" + Path.GetDirectoryName(path) + @"\.\rollout-" + Root + ".jsonl";
+        Assert.Throws<ArgumentException>(() => CodexRolloutReader.VerifiedPath(_home, alias));
+    }
+
+    [Fact]
+    public void HistoryResumesAtLastCompleteLineAndRetainsOnlyOwnedUsageAndContext()
+    {
+        var path = RolloutPath(Child);
+        var childMeta = Row("session_meta", 0, new
+        {
+            id = Child,
+            timestamp = Now.AddMinutes(-5),
+            forked_from_id = Root,
+            subagent_history_start_ordinal = 102,
+            source = new { subagent = new { thread_spawn = new { parent_thread_id = Root, agent_role = "worker" } } }
+        });
+        var context = Row("turn_context", 3, new { turn_id = "turn-01", model = "route-selected", effort = "medium" });
+        var unrelated = Row("response_item", 4, new { type = "message", text = new string('x', 240_000) });
+        var incomplete = Usage(Child, "pending", 103);
+        File.WriteAllText(path, childMeta + context + Usage(Root, "copied", 500) + Usage(Child, "owned", 100) +
+            unrelated + incomplete[..^3]);
+        var (partial, responses) = ReadHistory(path);
+        Assert.Equal(new CodexHistoryMetadata(Child, Root, "subagent", null, "worker", Now.AddMinutes(-5)), partial.Metadata);
+        var owned = Assert.Single(responses);
+        Assert.Equal("owned", owned.ResponseId);
+        Assert.Equal("route-selected", owned.Model);
+        Assert.Equal("medium", owned.Effort);
+        Assert.False(partial.CaughtUp);
+        Assert.True(partial.HasGap);
+        Assert.True(partial.Cursor.Offset < partial.Cursor.ScanOffset);
+
+        // Cursors can be serialized without preserving untrusted line text.
+        var checkpoint = JsonSerializer.Deserialize<CodexHistoryCursor>(JsonSerializer.Serialize(partial.Cursor));
+        File.AppendAllText(path, incomplete[^3..]);
+        var (current, added) = ReadHistory(path, checkpoint);
+        Assert.Equal("pending", Assert.Single(added).ResponseId);
+        Assert.True(current.CaughtUp);
+        Assert.False(current.HasGap);
+        Assert.False(current.Reset);
+
+        var replacement = path + ".tmp";
+        File.WriteAllText(replacement, childMeta + Usage(Child, "replacement", 10));
+        File.Move(replacement, path, overwrite: true);
+        var (changed, reread) = ReadHistory(path, current.Cursor);
+        Assert.True(changed.Reset);
+        Assert.Equal("replacement", Assert.Single(reread).ResponseId);
+    }
+
+    [Fact]
+    public void HistoryDisclosesLegacyOnlyUsageAndRequiresMatchingMetadataId()
+    {
+        var path = RolloutPath(Root);
+        var count = Event(3, new { type = "token_count", info = new { total_token_usage = new { total_tokens = 20 } } });
+        File.WriteAllText(path, Meta(Root) + count);
+        var (legacy, responses) = ReadHistory(path);
+        Assert.True(legacy.CaughtUp);
+        Assert.True(legacy.HasGap);
+        Assert.Empty(responses);
+
+        File.WriteAllText(path, Meta(Child) + Usage(Child, "wrong", 100));
+        var (wrong, wrongResponses) = ReadHistory(path);
+        Assert.Null(wrong.Metadata);
+        Assert.True(wrong.HasGap);
+        Assert.Empty(wrongResponses);
+    }
+
+    [Fact]
+    public void ActivityMetadataKeepsOnlySanitizedProjectEvidenceAndResumesWithoutInheritedCwd()
+    {
+        var path = RolloutPath(Child);
+        var workspace = Path.Combine(_home, "workspace");
+        var firstProject = Path.Combine(workspace, "HomeOps", "some-private-path");
+        var secondProject = Path.Combine(workspace, "ProjectActuate", "another-private-path");
+        var mapper = new CodexActivityProjects(workspace, Path.Combine(_home, "trees"), ["HomeOps", "ProjectActuate"]);
+        var header = Row("session_meta", 0, new
+        {
+            id = Child,
+            timestamp = Now.AddMinutes(-5),
+            forked_from_id = Root,
+            runtime_workspace_roots = new[] { firstProject },
+            source = new { subagent = new { thread_spawn = new { parent_thread_id = Root, agent_role = "worker" } } }
+        });
+        var inherited = Row("turn_context", 1, new { thread_id = Root, cwd = secondProject });
+        var ambiguous = Row("turn_context", 2, new { cwd = secondProject });
+        File.WriteAllText(path, header + inherited + ambiguous);
+        var first = CodexHistoryRollout.Read(_home, path, null, CodexHistoryRollout.MinByteBudget, default,
+            activityProjects: mapper, activityAsOf: Now);
+        Assert.True(first.CaughtUp);
+        Assert.Equal("Subagent", first.Metadata!.ActivityOrigin);
+        Assert.Equal("HomeOps", first.Metadata.ActivityProject);
+        var persisted = JsonSerializer.Serialize(first.Cursor);
+        Assert.DoesNotContain("private-path", persisted);
+        var cursor = JsonSerializer.Deserialize<CodexHistoryCursor>(persisted);
+
+        File.AppendAllText(path, Row("turn_context", 3, new { thread_id = Child, cwd = secondProject }));
+        var second = CodexHistoryRollout.Read(_home, path, cursor, CodexHistoryRollout.MinByteBudget, default,
+            activityProjects: mapper, activityAsOf: Now);
+        Assert.False(second.Reset);
+        Assert.True(second.CaughtUp);
+        Assert.Equal("Flera BQ-projekt", second.Metadata!.ActivityProject);
+        Assert.DoesNotContain("private-path", JsonSerializer.Serialize(second.Cursor));
+    }
+
+    private (CodexHistorySlice Last, CodexHistoryResponse[] Responses) ReadHistory(string path, CodexHistoryCursor? cursor = null)
+    {
+        var responses = new List<CodexHistoryResponse>();
+        for (var iteration = 0; iteration < 20; iteration++)
+        {
+            var slice = CodexHistoryRollout.Read(_home, path, cursor, CodexHistoryRollout.MinByteBudget, default);
+            responses.AddRange(slice.Responses);
+            Assert.InRange(slice.BytesRead, 0, CodexHistoryRollout.MinByteBudget);
+            if (slice.Cursor.ScanOffset == slice.TargetLength)
+                return (slice, responses.ToArray());
+            Assert.True(slice.Cursor.ScanOffset > (cursor?.ScanOffset ?? 0));
+            cursor = slice.Cursor;
+        }
+        throw new InvalidOperationException("History reader did not reach the end of the rollout fixture.");
     }
 
     private CodexRolloutFacts Read(CodexRolloutReader reader, CodexThreadRecord thread, bool includeText = false) =>

@@ -149,8 +149,8 @@ internal static class CodexActivityRollout
 
             if (type == "turn_context")
             {
-                state.Model = ReadModel(String(payload, "model"));
-                state.Effort = ReadEffort(String(payload, "effort"));
+                state.Model = CodexActivityProjection.DisplayModel(String(payload, "model"));
+                state.Effort = CodexActivityProjection.DisplayEffort(String(payload, "effort"));
                 projects.AddProject(state.Projects, String(payload, "cwd"));
             }
             else if (type == "event_msg" && String(payload, "type") == "token_count" &&
@@ -276,20 +276,4 @@ internal static class CodexActivityRollout
         return json.ValueKind == JsonValueKind.Object && json.TryGetProperty(name, out value) && value.ValueKind == JsonValueKind.Object;
     }
 
-    private static string ReadEffort(string? effort) => effort switch
-    {
-        "none" or "minimal" or "low" or "medium" or "high" or "xhigh" or "max" or "ultra" => effort,
-        _ => "Okänd"
-    };
-
-    private static string ReadModel(string? value)
-    {
-        if (value is { Length: > 0 and <= 42 } && value.All(character =>
-                char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character is '.' or '-') &&
-            (value.StartsWith("gpt-", StringComparison.Ordinal) && value.Length > 4 && char.IsAsciiDigit(value[4]) ||
-                value.StartsWith("codex-", StringComparison.Ordinal) ||
-                value is "o1" or "o3" or "o4" || value.StartsWith("o4-", StringComparison.Ordinal)))
-            return value;
-        return "Okänd modell";
-    }
 }

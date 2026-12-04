@@ -51,6 +51,12 @@ public sealed class CodexMonitorEndpointTests
         Assert.True(CodexMonitorEndpoints.RequestAllowed(request, 54109));
         request.Request.Path = CodexMonitorEndpoints.Api + "/live";
         Assert.False(CodexMonitorEndpoints.RequestAllowed(request, 54109));
+        request.Request.Path = CodexAnalyticsEndpoints.Page + "/";
+        Assert.True(CodexMonitorEndpoints.RequestAllowed(request, 54109));
+        request.Request.Path = CodexAnalyticsEndpoints.Page + "/app.js";
+        Assert.False(CodexMonitorEndpoints.RequestAllowed(request, 54109));
+        request.Request.Path = CodexAnalyticsEndpoints.Api + "/usage";
+        Assert.False(CodexMonitorEndpoints.RequestAllowed(request, 54109));
     }
 
     [Fact]

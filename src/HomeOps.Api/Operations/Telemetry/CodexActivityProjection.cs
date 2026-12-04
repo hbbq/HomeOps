@@ -16,10 +16,24 @@ internal sealed record CodexActivityData(
 
     [JsonIgnore]
     public bool FourteenDayHistoryComplete { get; init; }
+
+    [JsonIgnore]
+    internal CodexActivityComparisonDay[] ComparisonDays { get; init; } = [];
+
+    [JsonIgnore]
+    internal string[] CoverageReasons { get; init; } = [];
+
+    [JsonIgnore]
+    internal bool UsesSharedHistory { get; init; }
+
+    [JsonIgnore]
+    internal DateTimeOffset? ObservedThrough { get; init; }
 }
 
 internal sealed record CodexActivityDimension(string Name, long Tokens, int Sessions);
 internal sealed record CodexActivityDay(DateOnly Date, long Tokens, int Sessions);
+internal sealed record CodexActivityComparisonDay(DateOnly Date, CodexActivityTokenTotals? Breakdown,
+    CodexActivityDimension[] Projects, bool Partial = false);
 internal sealed record CodexActivityHour(int Hour, long Tokens);
 internal sealed record CodexActivityAccount(
     long? LifetimeTokens, long? PeakDailyTokens, long? LongestRunningTurnSec, long? CurrentStreakDays,
@@ -60,12 +74,17 @@ internal static class CodexActivityProjection
         var historyBuckets = sessions.SelectMany(session => session.Buckets.Where(bucket => bucket.Date >= historyStart && bucket.Date <= today)
             .Select(bucket => (Session: session, Bucket: bucket))).ToArray();
         var buckets = historyBuckets.Where(pair => pair.Bucket.Date >= first).ToArray();
-        var daily = Enumerable.Range(0, HistoryDays).Select(index =>
+        var days = Enumerable.Range(0, HistoryDays).Select(index =>
         {
             var date = historyStart.AddDays(index);
-            return new CodexActivityDay(date, historyBuckets.Where(b => b.Bucket.Date == date).Sum(b => b.Bucket.Tokens.TotalTokens),
-                sessions.Count(session => HasActivityOn(session, date)));
+            var onDay = historyBuckets.Where(pair => pair.Bucket.Date == date).ToArray();
+            var daySessions = sessions.Where(session => HasActivityOn(session, date)).ToArray();
+            var breakdown = Sum(onDay.Select(pair => pair.Bucket.Tokens));
+            var display = new CodexActivityDay(date, breakdown.TotalTokens, daySessions.Length);
+            var comparison = new CodexActivityComparisonDay(date, breakdown, DimensionsFor(daySessions, onDay, ProjectName));
+            return (Display: display, Comparison: comparison);
         }).ToArray();
+        var daily = days.Select(day => day.Display).ToArray();
         var activeSessions = sessions.Where(session =>
             (session.CreatedAt is { } started && LocalDate(started) >= first) ||
             session.Buckets.Any(bucket => bucket.Date >= first && bucket.Date <= today)).ToArray();
@@ -86,7 +105,8 @@ internal static class CodexActivityProjection
             weekBreakdown.TotalTokens, todayBreakdown, weekBreakdown, projects, models, reasoning, origins, daily[^7..], hours, account)
         {
             FourteenDayHistory = confirmedHistory ? daily : [],
-            FourteenDayHistoryComplete = confirmedHistory
+            FourteenDayHistoryComplete = confirmedHistory,
+            ComparisonDays = days.Select(day => day.Comparison).ToArray()
         };
     }
 
@@ -94,6 +114,23 @@ internal static class CodexActivityProjection
 
     internal static DateOnly LocalDate(DateTimeOffset utc) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(utc, Stockholm).DateTime);
+
+    internal static string DisplayEffort(string? effort) => effort switch
+    {
+        "none" or "minimal" or "low" or "medium" or "high" or "xhigh" or "max" or "ultra" => effort,
+        _ => "Okänd"
+    };
+
+    internal static string DisplayModel(string? value)
+    {
+        if (value is { Length: > 0 and <= 42 } && value.All(character =>
+                char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character is '.' or '-') &&
+            (value.StartsWith("gpt-", StringComparison.Ordinal) && value.Length > 4 && char.IsAsciiDigit(value[4]) ||
+                value.StartsWith("codex-", StringComparison.Ordinal) ||
+                value is "o1" or "o3" or "o4" || value.StartsWith("o4-", StringComparison.Ordinal)))
+            return value;
+        return "Okänd modell";
+    }
 
     private static bool HasActivityOn(CodexActivityRolloutState session, DateOnly date) =>
         (session.CreatedAt is { } started && LocalDate(started) == date) || session.Buckets.Any(bucket => bucket.Date == date);
