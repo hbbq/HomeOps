@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { barScale, capacitySummary, costCurrency, isOverview, reportedCost }
+import { barScale, capacitySummary, codexMonitorCounts, costCurrency, isOverview, renderWeatherSymbol, reportedCost }
   from "../src/HomeOps.Api/wwwroot/operations/developer-overview/app.js";
 
 import { printerCalibration, printerForecasts, selectContextualPanel } from "../src/HomeOps.Api/wwwroot/operations/developer-overview/contextual.js";
@@ -15,6 +15,59 @@ test("the projected feed keeps explicit calendar slots even when every value is 
   assert.equal(isOverview(payload), true);
   assert.equal(isOverview({ ...payload, openAi: {} }), false);
   assert.equal(isOverview({ ...payload, activity: { ...payload.activity, wakaTime: { days: days.slice(1) } } }), false);
+});
+
+test("Codex monitor preserves confirmed zero, qualifies partial counts and expires its cached values", () => {
+  const expiry = now + 30_000;
+  const summary = { activeSessions: 0, activeAgents: 12, inputSessions: 0,
+    coverage: "observedScope", freshUntil: new Date(expiry).toISOString() };
+  assert.deepEqual(codexMonitorCounts(summary, now), { values: [0, 12, 0], partial: false, stale: false });
+  assert.deepEqual(codexMonitorCounts({ ...summary, coverage: "partial", inputSessions: 3 }, now),
+    { values: [null, 12, 3], partial: true, stale: false });
+  assert.deepEqual(codexMonitorCounts(summary, expiry), { values: [null, null, null], partial: false, stale: true });
+  for (const unknown of [null, { ...summary, coverage: "unknown" }, { ...summary, freshUntil: null }]) {
+    assert.deepEqual(codexMonitorCounts(unknown, now), { values: [null, null, null], partial: false, stale: false });
+  }
+  assert.deepEqual(codexMonitorCounts({ ...summary, activeSessions: -1, activeAgents: "12", inputSessions: 1.5 }, now).values,
+    [null, null, null]);
+});
+
+
+test("all SMHI forecast codes render as local SVG paths with the matching descriptions", () => {
+  const descriptions = [
+    "Clear", "Mostly clear", "Variable cloudiness", "Partly cloudy", "Cloudy", "Overcast", "Fog",
+    "Light rain showers", "Rain showers", "Heavy rain showers", "Thunderstorm",
+    "Light sleet showers", "Sleet showers", "Heavy sleet showers",
+    "Light snow showers", "Snow showers", "Heavy snow showers",
+    "Light rain", "Rain", "Heavy rain", "Thunder", "Light sleet", "Sleet", "Heavy sleet",
+    "Light snow", "Snow", "Heavy snow",
+  ];
+  const attributes = new Map();
+  const shape = new Map();
+  const element = {
+    dataset: {},
+    setAttribute: (name, value) => attributes.set(name, value),
+    querySelector(selector) {
+      assert.equal(selector, "path");
+      return { setAttribute: (name, value) => shape.set(name, value) };
+    },
+  };
+  const renderedShapes = new Set();
+  for (const [index, label] of descriptions.entries()) {
+    renderWeatherSymbol(element, index + 1);
+    assert.equal(attributes.get("aria-label"), label);
+    assert.equal(element.dataset.weatherCode, String(index + 1));
+    assert.match(shape.get("d"), /^M/);
+    renderedShapes.add(shape.get("d"));
+  }
+  assert.equal(renderedShapes.size, descriptions.length);
+
+  for (const code of [undefined, null, 0, 28, -1, 2.5, "7", Number.NaN]) {
+    renderWeatherSymbol(element, code);
+    assert.equal(attributes.get("aria-label"), "Weather unavailable");
+    assert.equal(element.dataset.weatherCode, undefined);
+    assert.equal(shape.get("d"), "M6 12h12");
+  }
 });
 
 test("capacity preserves zero, declines unreported resets, and rejects an expired reading", () => {

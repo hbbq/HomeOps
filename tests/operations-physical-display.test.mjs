@@ -56,7 +56,7 @@ test("heartbeat requires a rendered feed, two frames and a changed clock", async
   const board = {
     hidden: false,
     dataset: {},
-    querySelector: () => clock,
+    querySelector: selector => selector === ".clock-value" ? clock : null,
     querySelectorAll: () => Array.from({ length: 10 }, (_, index) => ({
       dataset: {},
       querySelector: selector => index === 1 && selector === '[data-failed=true]',

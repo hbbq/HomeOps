@@ -1,3 +1,5 @@
+using HomeOps.Api.Operations.Telemetry.Codex;
+
 namespace HomeOps.Api.Operations;
 
 internal sealed class OperationsCollector(
@@ -5,7 +7,8 @@ internal sealed class OperationsCollector(
     TimeProvider clock,
     ILogger<OperationsCollector> logger,
     OperationsActivity? activity = null,
-    AttentionEngine? attention = null) : BackgroundService
+    AttentionEngine? attention = null,
+    ICodexDeveloperSummarySource? codexMonitor = null) : BackgroundService
 {
     private readonly IOperationsSource[] _sources = sources.ToArray();
     private readonly Dictionary<string, StoredReading> _readings = new();
@@ -15,6 +18,9 @@ internal sealed class OperationsCollector(
     internal OperationsSnapshot Snapshot() => Snapshot(false);
 
     internal OperationsSnapshot OverviewSnapshot() => Snapshot(true);
+
+    internal CodexDeveloperSummary DeveloperCodexSummary() =>
+        codexMonitor?.ReadDeveloperSummary(clock.GetUtcNow()) ?? CodexDeveloperSummary.Unknown;
 
     internal ClaudeCapacitySnapshot? ClaudeCapacitySnapshot()
     {

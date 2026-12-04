@@ -37,6 +37,22 @@ public sealed class PhysicalDisplayDeliveryTests
     }
 
     [Fact]
+    public async Task DeveloperWeatherGeometryIsOptionalScopedAndBounded()
+    {
+        var developer = new Fixture("developer-overview");
+        var baseline = Heartbeat.Replace("\"panels\":10", "\"panels\":7");
+        Assert.Equal(204, (await developer.Report(baseline)).Response.StatusCode);
+        var report = baseline.Replace("\"sequence\":1", "\"sequence\":2").Replace("\"failedWidgets\":0",
+            "\"failedWidgets\":0,\"developerTopbar\":{\"height\":80,\"chromiumMajor\":90,\"weatherCode\":7,\"weatherDrawable\":true}");
+        Assert.Equal(204, (await developer.Report(report)).Response.StatusCode);
+        Assert.Equal(new DeveloperTopbarRender(80, 90, 7, true), developer.Health.Snapshot().Render.Report!.DeveloperTopbar);
+        Assert.Equal(400, (await developer.Report(report.Replace("\"weatherCode\":7", "\"weatherCode\":28"))).Response.StatusCode);
+        Assert.Equal(400, (await developer.Report(report.Replace("\"height\":80", "\"height\":1081"))).Response.StatusCode);
+        var c2 = new Fixture();
+        Assert.Equal(400, (await c2.Report(report.Replace("\"panels\":7", "\"panels\":10"))).Response.StatusCode);
+    }
+
+    [Fact]
     public void DeliveryRequiresExplicitPrivateAddressesAndOptIn()
     {
         Assert.False(new PhysicalDisplayOptions().Enabled);

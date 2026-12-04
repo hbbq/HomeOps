@@ -5,7 +5,8 @@ namespace HomeOps.Api.Displays.Physical;
 internal sealed record RenderHeartbeat(
     string DocumentId, int Sequence, int ViewportWidth, int ViewportHeight,
     int DocumentHeight, int Panels, int FailedWidgets, string? LaunchId = null, RenderFrameMetrics? Fit = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ContextualPanels = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ContextualPanels = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DeveloperTopbarRender? DeveloperTopbar = null)
 {
     internal bool IsValid(int expectedPanels, bool allowExtraPanel = false) =>
         IsId(DocumentId) && (LaunchId is null || IsId(LaunchId)) &&
@@ -14,10 +15,16 @@ internal sealed record RenderHeartbeat(
         (ContextualPanels is null && Panels == expectedPanels ||
             allowExtraPanel && ContextualPanels == 1 && Panels == expectedPanels + 1) &&
         FailedWidgets >= 0 && FailedWidgets <= Panels &&
-        (Fit is null || Fit.IsValid());
+        (Fit is null || Fit.IsValid()) && (DeveloperTopbar is null || DeveloperTopbar.IsValid());
 
     internal static bool IsId(string? value) =>
         value is { Length: 32 } && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+}
+
+internal sealed record DeveloperTopbarRender(int Height, int? ChromiumMajor, int? WeatherCode, bool WeatherDrawable)
+{
+    internal bool IsValid() => Height is >= 0 and <= 1080 && ChromiumMajor is null or (>= 1 and <= 999) &&
+        WeatherCode is null or (>= 1 and <= 27);
 }
 
 internal sealed record RenderFrameMetrics(int Width, int Height, double PixelRatio, double Scale)

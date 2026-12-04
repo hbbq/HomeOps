@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HomeOps.Api.Operations;
+using HomeOps.Api.Operations.Telemetry.Codex;
 
 namespace HomeOps.Api.Displays.Physical;
 
@@ -15,7 +16,7 @@ internal static class DeveloperDisplayProjection
     private static readonly char[] NameSeparators = [' ', '-', '_', '/'];
 
     internal static byte[] ProjectOverview(OperationsSnapshot snapshot, int? officeTemperaturePointId = null,
-        string? contextualLayout = null)
+        string? contextualLayout = null, CodexDeveloperSummary? codexMonitor = null)
     {
         var sources = snapshot.Sources;
         var now = snapshot.ServerTime;
@@ -45,7 +46,7 @@ internal static class DeveloperDisplayProjection
             },
             Costs(Use(sources.GetValueOrDefault("openAiUsage")), DateOnly.FromDateTime(now.UtcDateTime)),
             context is null ? null : contextualLayout,
-            context is null ? null : [context]), Json);
+            context is null ? null : [context], codexMonitor ?? CodexDeveloperSummary.Unknown), Json);
     }
 
     private static object Status(IReadOnlyDictionary<string, OperationsSourceSnapshot> sources,
@@ -190,7 +191,7 @@ internal static class DeveloperDisplayProjection
 
     private sealed record Feed(DateTimeOffset ServerTime, object Status, object? CodexCapacity, object Activity, object OpenAi,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ContextualLayout,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContextualPanel[]? ContextualPanels);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContextualPanel[]? ContextualPanels, CodexDeveloperSummary CodexMonitor);
 
     private sealed record ValueDay(DateOnly Date, decimal? Value, bool Incomplete = false);
     private sealed record CapacityDayPoint(DateTimeOffset Timestamp, string WindowId, decimal UsedPercent,

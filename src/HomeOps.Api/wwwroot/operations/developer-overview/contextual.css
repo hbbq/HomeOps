@@ -19,7 +19,7 @@
 #board[data-contextual-layout="b"] .cost-value[data-long] { font-size: 19px; }
 
 #board[data-contextual-layout="c"] {
-  grid-template-rows: 64px minmax(0, 1.16fr) minmax(0, 1fr) 288px;
+  grid-template-rows: var(--status-bar-height) minmax(0, 1.16fr) minmax(0, 1fr) 288px;
 }
 #board[data-contextual-layout="c"] .capacity-body { grid-template-rows: 78px 8px minmax(0, 1fr); gap: 9px; }
 #board[data-contextual-layout="c"] .capacity-percent { font-size: 72px; }

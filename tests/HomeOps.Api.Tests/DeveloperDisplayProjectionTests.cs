@@ -149,6 +149,20 @@ public sealed class DeveloperDisplayProjectionTests
         Assert.Equal(JsonValueKind.Null, disappeared.RootElement.GetProperty("status").GetProperty("indoorTemperature").ValueKind);
     }
 
+    [Fact]
+    public void WeatherUsesTheNearestSupportedForecastSymbolAndDropsStaleReadings()
+    {
+        var forecast = new ForecastOperationsData(Now, Now,
+            [new(Now.AddHours(-2), null, 3, 0, 0, 1),
+             new(Now.AddMinutes(1), null, 3, 0, 0, 28),
+             new(Now.AddMinutes(5), null, 3, 0, 0, 7),
+             new(Now.AddMinutes(15), null, 3, 0, 0, 27)]);
+        using var current = Project(new() { ["forecast"] = Source(forecast) });
+        Assert.Equal(7, current.RootElement.GetProperty("status").GetProperty("weatherSymbol").GetInt32());
+        using var stale = Project(new() { ["forecast"] = Source(forecast, "stale") });
+        Assert.Equal(JsonValueKind.Null, stale.RootElement.GetProperty("status").GetProperty("weatherSymbol").ValueKind);
+    }
+
     private static JsonDocument Project(Dictionary<string, OperationsSourceSnapshot> sources,
         int? officePointId = null, DateTimeOffset? now = null) =>
         JsonDocument.Parse(DeveloperDisplayProjection.ProjectOverview(new(now ?? Now, sources, []), officePointId));

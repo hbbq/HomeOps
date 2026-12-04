@@ -1,0 +1,60 @@
+﻿<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Codex Agent Monitor · HomeOps</title>
+  <link rel="stylesheet" href="/operations/codex-agent-monitor/styles.css">
+  <script type="module" src="/operations/codex-agent-monitor/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="/operations/overview">HomeOps</a>
+      <span class="connection"><span id="connection-dot" class="dot"></span><span id="connection" role="status">Ansluter</span></span>
+    </div>
+  </header>
+  <main>
+    <div class="heading">
+      <div>
+        <h1>Codex Agent Monitor</h1>
+        <p id="coverage">Hämtar täckning och aktuell status.</p>
+      </div>
+      <div id="updated" class="updated"></div>
+    </div>
+
+    <section class="summary" aria-label="Aktuell aktivitet">
+      <div class="metric"><span id="active-count" class="metric-value">—</span><span>Aktiva huvudsessioner</span></div>
+      <div class="metric"><span id="running-count" class="metric-value working">—</span><span>Arbetande subagenter</span></div>
+      <div class="metric"><span id="waiting-count" class="metric-value waiting">—</span><span>Väntande subagenter</span></div>
+    </section>
+
+    <section class="source-panel" aria-labelledby="sources-heading">
+      <h2 id="sources-heading">Datakällor</h2>
+      <div id="sources" class="sources"></div>
+    </section>
+
+    <div class="workspace">
+      <section class="panel session-panel" aria-labelledby="sessions-heading">
+        <header class="panel-header">
+          <h2 id="sessions-heading">Sessioner</h2>
+          <span id="recent-window"></span>
+        </header>
+        <div id="session-scroll" class="session-scroll">
+          <div class="table-heading row-grid" aria-hidden="true">
+            <span>Session / agent</span><span>Status</span><span>Modell / effort</span><span>Tokens</span><span>Körtid</span>
+          </div>
+          <div id="sessions"><p class="empty">Hämtar sessioner …</p></div>
+        </div>
+      </section>
+      <aside class="panel detail-panel" aria-labelledby="details-heading">
+        <header class="panel-header"><h2 id="details-heading">Tråddetaljer</h2></header>
+        <div id="detail-scroll" class="detail-scroll">
+          <div id="details"><p class="empty">Välj en session eller agent för att se detaljer.</p></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

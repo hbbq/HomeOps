@@ -6,6 +6,7 @@ using HomeOps.Api.Displays.Physical;
 using HomeOps.Api.Endpoints;
 using HomeOps.Api.Forecast;
 using HomeOps.Api.Operations;
+using HomeOps.Api.Operations.Telemetry.Codex;
 using HomeOps.Api.SmartThingsAuth;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -144,6 +145,10 @@ if (builder.Configuration.GetValue("SmhiWeather:Enabled", false))
     builder.Services.AddSingleton<IMeasurementSource, SmhiWeatherMeasurementSource>();
 }
 
+var codexMonitorEnabled = operationsEnabled && builder.Configuration.GetValue("Operations:CodexMonitor:Enabled", false);
+if (codexMonitorEnabled)
+    builder.Services.AddCodexMonitor(builder.Configuration);
+
 builder.Services.AddSystemTimeProvider();
 builder.Services.AddSingleton<AcquisitionHealthMonitor>();
 builder.Services.AddSingleton<SmartThingsMotionMonitor>();
@@ -189,6 +194,9 @@ await using (var scope = app.Services.CreateAsyncScope())
     await db.Database.MigrateAsync();
 }
 
+if (codexMonitorEnabled)
+    app.ProtectCodexMonitor(builder.Configuration.GetValue("Operations:CodexMonitor:LocalHttpsPort", 54109));
+
 app.RestrictOverviewToLoopback();
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -200,6 +208,8 @@ app.MapGet("/", () => Results.Ok(new ServiceInfoResponse("HomeOps", "v1")))
     .WithTags("Service")
     .Produces<ServiceInfoResponse>();
 app.MapHomeOpsEndpoints();
+if (codexMonitorEnabled)
+    app.MapCodexMonitor();
 if (operationsEnabled)
 {
     app.MapOperationsCenter();

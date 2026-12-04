@@ -111,7 +111,8 @@ internal sealed class PhysicalDisplayProfile
     {
         var snapshot = collector.OverviewSnapshot();
         var data = this == DeveloperOverview
-            ? DeveloperDisplayProjection.ProjectOverview(snapshot, officeTemperaturePointId, contextualLayout)
+            ? DeveloperDisplayProjection.ProjectOverview(snapshot, officeTemperaturePointId, contextualLayout,
+                collector.DeveloperCodexSummary())
             : C2DisplayProjection.ProjectOverview(snapshot);
         return new(data, snapshot.ServerTime);
     }

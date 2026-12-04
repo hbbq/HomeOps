@@ -11,6 +11,39 @@
   let stopped = false;
   let request;
 
+  // Scoped to Developer Overview. This is measured in the receiver's actual DOM, even
+  // when its remote debugger is unavailable. No forecast text or browser identification is sent.
+  function developerTopbar(board) {
+    const weather = board.querySelector("[data-developer-weather]");
+    if (!weather) return undefined;
+    const bar = weather.closest(".status-bar");
+    if (!bar) return undefined;
+
+    const code = Number(weather.dataset.weatherCode);
+    const svg = weather.querySelector("svg");
+    const path = svg?.querySelector("path");
+    let weatherDrawable = false;
+    if (path && svg.namespaceURI === "http://www.w3.org/2000/svg") {
+      try {
+        const bounds = svg.getBoundingClientRect();
+        const ink = path.getBBox();
+        const style = window.getComputedStyle(path);
+        weatherDrawable = bounds.width > 0 && bounds.height > 0 && (ink.width > 0 || ink.height > 0) &&
+          style.visibility === "visible" && style.stroke !== "none" && parseFloat(style.strokeWidth) > 0;
+      } catch {
+        // A non-renderable SVG must not prevent the regular heartbeat from arriving.
+      }
+    }
+
+    const browser = /\bChrome\/(\d{1,3})\./.exec(navigator.userAgent);
+    return {
+      height: Math.round(bar.getBoundingClientRect().height),
+      chromiumMajor: browser ? Number(browser[1]) : null,
+      weatherCode: Number.isInteger(code) && code >= 1 && code <= 27 ? code : null,
+      weatherDrawable,
+    };
+  }
+
   function report() {
     const board = document.getElementById("board");
     if (stopped || sampling || request || !board || board.hidden || board.dataset.displayFeedReady !== "true") return;
@@ -49,6 +82,7 @@
         contextualPanels: contextualPanels || undefined,
         failedWidgets: panels.filter(panel => panel.dataset.failed === "true" || panel.querySelector("[data-failed=true]")).length,
         fit,
+        developerTopbar: developerTopbar(board),
       });
       void fetch("/render-heartbeat", {
         method: "POST",

@@ -8,14 +8,60 @@ import { count, money, notKnown, rows, tokenCount, valid, wakaDuration } from ".
 const overviewPath = "/api/operations/developer-overview";
 const claudePath = "/api/operations/claude-capacity";
 const clockFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", timeStyle: "medium" });
+// SMHI SNOW1gv1 symbol_code, ordered from 1 through 27.
+const cloud = "M6.5 15a3.5 3.5 0 1 1 0-7h.6a5.5 5.5 0 0 1 10.5 1h.9a3 3 0 0 1 0 6Z";
+const showerCloud = "M7 14a3 3 0 0 1-.7-5.9 5 5 0 0 1 9.5.4 2.8 2.8 0 0 1-1 5.5Z";
+const rainCloud = "M6.5 14a3.5 3.5 0 1 1 0-7h.6a5.5 5.5 0 0 1 10.5 1h.9a3 3 0 0 1 0 6Z";
+const backCloud = "M15 5a4.5 4.5 0 0 1 7 3.5";
+const rain = "M12 17l-2 4";
+const rainPair = "M9 17l-2 4m9-4-2 4";
+const rainHeavy = "M7 17l-2 4m8-4-2 4m8-4-2 4";
+const snow = "M12 17v4m-2-3 4 2m0-2-4 2";
+const snowPair = "M8 17v4m-2-3 4 2m0-2-4 2m10-3v4m-2-3 4 2m0-2-4 2";
+const snowHeavy = "M7 16v3m-1.5-2.3 3 1.6m0-1.6-3 1.6M12 19v3m-1.5-2.3 3 1.6m0-1.6-3 1.6M17 16v3m-1.5-2.3 3 1.6m0-1.6-3 1.6";
+const sleet = "M9 17l-2 4m9-4v4m-2-3 4 2m0-2-4 2";
+const sleetPair = sleet + "M13 18l-1 3";
+const sleetHeavy = "M7 17l-2 4m15-4-2 4m-6-4v4m-2-3 4 2m0-2-4 2";
+const lightning = "M13 14l-4 5h4l-2 3";
 const weatherSymbols = [
-  ["☀︎", "Clear"], ["◔", "Mostly clear"], ["⛅︎", "Partly cloudy"], ["☁︎", "Cloudy"], ["☁︎", "Very cloudy"],
-  ["☁︎", "Overcast"], ["≋", "Fog"], ["☂︎", "Light rain showers"], ["☂︎", "Rain showers"], ["☂︎", "Heavy rain showers"],
-  ["ϟ", "Thunder"], ["❄︎", "Light sleet showers"], ["❄︎", "Sleet showers"], ["❄︎", "Heavy sleet showers"],
-  ["❄︎", "Light snow showers"], ["❄︎", "Snow showers"], ["❄︎", "Heavy snow showers"], ["☂︎", "Light rain"],
-  ["☂︎", "Rain"], ["☂︎", "Heavy rain"], ["ϟ", "Thunderstorms"], ["❄︎", "Light sleet"], ["❄︎", "Sleet"],
-  ["❄︎", "Heavy sleet"], ["❄︎", "Light snow"], ["❄︎", "Snow"], ["❄︎", "Heavy snow"],
+  ["Clear", "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z"],
+  ["Mostly clear", "M9 2v2M2 9h2m0-5 1.5 1.5m7 0L14 4M7 13a4.5 4.5 0 1 1 6-5M10 19a3 3 0 0 1-.4-6 4 4 0 0 1 7.7.4 2.8 2.8 0 1 1 1 5.6Z"],
+  ["Variable cloudiness", "M6 2v2M2 6h2m5-3 1 1M3 9a4 4 0 0 1 6-3" + cloud + "M8 19h9"],
+  ["Partly cloudy", "M5 3v2M2 6h2M3 10a3.5 3.5 0 0 1 5.5-4" + cloud],
+  ["Cloudy", cloud + backCloud],
+  ["Overcast", cloud + backCloud + "M5 19h13"],
+  ["Fog", cloud + "M4 18h16M7 21h10"],
+  ["Light rain showers", showerCloud + rain],
+  ["Rain showers", showerCloud + rainPair],
+  ["Heavy rain showers", showerCloud + rainHeavy],
+  ["Thunderstorm", showerCloud + lightning + "M17 17l-2 4"],
+  ["Light sleet showers", showerCloud + sleet],
+  ["Sleet showers", showerCloud + sleetPair],
+  ["Heavy sleet showers", showerCloud + sleetHeavy],
+  ["Light snow showers", showerCloud + snow],
+  ["Snow showers", showerCloud + snowPair],
+  ["Heavy snow showers", showerCloud + snowHeavy],
+  ["Light rain", rainCloud + rain],
+  ["Rain", rainCloud + rainPair],
+  ["Heavy rain", rainCloud + rainHeavy],
+  ["Thunder", rainCloud + lightning],
+  ["Light sleet", rainCloud + sleet],
+  ["Sleet", rainCloud + sleetPair],
+  ["Heavy sleet", rainCloud + sleetHeavy],
+  ["Light snow", rainCloud + snow],
+  ["Snow", rainCloud + snowPair],
+  ["Heavy snow", rainCloud + snowHeavy],
 ];
+const unavailableWeather = ["Weather unavailable", "M6 12h12"];
+
+export function renderWeatherSymbol(element, code) {
+  const symbol = Number.isInteger(code) ? weatherSymbols[code - 1] : undefined;
+  const [label, path] = symbol ?? unavailableWeather;
+  element.querySelector("path").setAttribute("d", path);
+  element.setAttribute("aria-label", label);
+  if (symbol) element.dataset.weatherCode = String(code);
+  else delete element.dataset.weatherCode;
+}
 const capacityPanelIds = ["codex-capacity", "claude-short", "claude-long"];
 const spentPeriods = [["7 days", "lastSevenDays"], ["30 days", "lastThirtyDays"], ["Month", "monthToDate"]];
 const fresh = value => value !== "stale";
@@ -217,6 +263,55 @@ function staleEnvelope(envelope, connected) {
   return { ...envelope, status: "offline", availability: "offline", freshness: envelope.data ? "stale" : "unknown" };
 }
 
+const codexMonitorMetrics = [
+  ["activeSessions", "codex-monitor-sessions", "Active Codex sessions"],
+  ["activeAgents", "codex-monitor-agents", "Active Codex subagents"],
+  ["inputSessions", "codex-monitor-input", "Codex sessions awaiting user input or approval"],
+];
+
+export function codexMonitorCounts(summary, now) {
+  const expiry = Date.parse(summary?.freshUntil);
+  const stale = valid(expiry) && expiry <= now;
+  const coverage = !valid(expiry) || stale ? "unknown" : summary?.coverage;
+  const partial = coverage === "partial";
+  const values = codexMonitorMetrics.map(([key]) => {
+    const value = summary?.[key];
+    return Number.isSafeInteger(value) && (partial ? value > 0 : coverage === "observedScope" && value >= 0)
+      ? value : null;
+  });
+  return { values, partial, stale };
+}
+
+function renderCodexMonitor(summary, now) {
+  const { values, partial, stale } = codexMonitorCounts(summary, now);
+  for (const [index, [, id, label]] of codexMonitorMetrics.entries()) {
+    const metric = document.getElementById(id);
+    const value = values[index];
+    const state = value === null ? "unknown" : value === 0 ? "zero" : "active";
+    const coverage = partial ? "partial" : "";
+    const text = value === null ? notKnown : value > 9999 ? "9999+" : String(value);
+    const qualifier = partial ? " · Partial coverage" : stale ? " · Stale telemetry" : "";
+    const aria = label + ": " + (value === null ? "unavailable" : value) + qualifier;
+    if (metric.dataset.state !== state) metric.dataset.state = state;
+    if (metric.dataset.coverage !== coverage) metric.dataset.coverage = coverage;
+    const wide = String(value >= 1000);
+    if (metric.dataset.wide !== wide) metric.dataset.wide = wide;
+    const quantity = metric.querySelector("strong");
+    if (quantity.textContent !== text) quantity.textContent = text;
+    if (metric.getAttribute("aria-label") !== aria) {
+      metric.setAttribute("aria-label", aria);
+      metric.title = aria;
+    }
+    if (id === "codex-monitor-input") {
+      const visible = value > 0;
+      if (metric.dataset.visible !== String(visible)) {
+        metric.dataset.visible = String(visible);
+        metric.setAttribute("aria-hidden", String(!visible));
+      }
+    }
+  }
+}
+
 function renderReadings(status, connected) {
   for (const [id, value, freshness] of [["indoor", status?.indoorTemperature, status?.indoorFreshness],
     ["outdoor", status?.outdoorTemperature, status?.outdoorFreshness]]) {
@@ -227,10 +322,7 @@ function renderReadings(status, connected) {
     reading.setAttribute("aria-label", `${id} temperature: ${valid(value) ? num(value) + " degrees Celsius" : "unavailable"}` +
       (state === "stale" ? " · Last known" : ""));
   }
-  const weather = document.getElementById("weather-symbol");
-  const condition = weatherSymbols[status?.weatherSymbol - 1];
-  weather.textContent = condition?.[0] ?? notKnown;
-  weather.setAttribute("aria-label", condition?.[1] ?? "Weather unavailable");
+  renderWeatherSymbol(document.getElementById("weather-symbol"), status?.weatherSymbol);
   const connection = document.getElementById("connection");
   connection.dataset.connection = connected === true ? "online" : connected === false ? "offline" : "waiting";
   connection.setAttribute("aria-label", connected === true ? "HomeOps connected" : connected === false ? "HomeOps offline" : "Connecting to HomeOps");
@@ -337,6 +429,7 @@ function run(board) {
     const now = Date.now() + offset;
     clock.textContent = clockFormat.format(now);
     clock.dateTime = new Date(now).toISOString();
+    renderCodexMonitor(overview?.codexMonitor, now);
     updateContextualPanels(overview, connected, now);
     capacities.forEach(([envelope, limit], index) => {
       const panel = document.getElementById(capacityPanelIds[index]);

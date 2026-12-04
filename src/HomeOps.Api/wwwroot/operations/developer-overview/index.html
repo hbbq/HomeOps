@@ -16,10 +16,28 @@
       <div class="office-weather">
         <div class="status-reading" id="indoor"><span>Indoor</span><strong>—</strong></div>
         <div class="status-reading" id="outdoor"><span>Outdoor</span><strong>—</strong></div>
-        <span id="weather-symbol" class="weather-symbol" role="img" aria-label="Weather unavailable">—</span>
+        <span id="weather-symbol" class="weather-symbol" data-developer-weather role="img" aria-label="Weather unavailable">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 12h12"/></svg>
+        </span>
       </div>
-      <div id="connection" class="connection" data-connection="waiting" role="status" aria-label="Connecting to HomeOps">
-        <span class="connection-dot" aria-hidden="true"></span>HomeOps
+      <div class="status-end">
+        <div class="codex-monitor-counts" role="group" aria-label="Codex Agent Monitor">
+          <div class="codex-monitor-count" id="codex-monitor-sessions" data-state="unknown" role="img" aria-label="Active Codex sessions: unavailable">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
+            <strong>—</strong>
+          </div>
+          <div class="codex-monitor-count" id="codex-monitor-agents" data-state="unknown" role="img" aria-label="Active Codex subagents: unavailable">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/><path d="M12 8v4m-7 4v-4h14v4"/></svg>
+            <strong>—</strong>
+          </div>
+          <div class="codex-monitor-count codex-monitor-input" id="codex-monitor-input" data-state="unknown" data-visible="false" role="img" aria-hidden="true" aria-label="Codex sessions awaiting user input or approval: unavailable">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 13V5a1.5 1.5 0 0 1 3 0v6-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a6 6 0 0 1-4.9-2.5L4 13a1.5 1.5 0 0 1 2.4-1.8L8 13Z"/></svg>
+            <strong>—</strong>
+          </div>
+        </div>
+        <div id="connection" class="connection" data-connection="waiting" role="status" aria-label="Connecting to HomeOps">
+          <span class="connection-dot" aria-hidden="true"></span>HomeOps
+        </div>
       </div>
     </header>
     <div class="capacity-row" aria-label="AI capacity">

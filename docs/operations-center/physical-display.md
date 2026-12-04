@@ -38,6 +38,10 @@ HomeOps owns the display configuration, cached dashboard data and operational po
 
 Developer Overview implements the owner's 1920 × 1080 layout for viewing AI capacity, API cost and development activity from a distance. Accept the first iteration after review on the 22-inch TV. Keep desktop C2 available as a separate profile.
 
+The Developer Overview topbar reads the cached Codex Monitor counts from its regular display feed. A main session is active while its own thread or one of its spawned agents has an active turn. Active subagents include agents waiting within an active turn. The yellow hand counts distinct main sessions with at least one thread waiting for user input or approval. Waiting on another agent contributes only to active agents. Codex 0.174 handles skipped asynchronous questions inside the CLI, so the feed has no reliable pending count for those questions.
+
+Counts apply to the observed local daemon and its known thread identities. Partial observations expose confirmed positive counts. Zero appears only with complete coverage of the observed scope, and a dash represents an unknown count. The feed carries counts and observation times without any thread details.
+
 ## Phase 1 setup and rollback
 
 By default the display listener is disabled. Configure the following under `PhysicalDisplay` through the usual HomeOps host configuration. These addresses are the example installation from the investigation. Use distinct private IPv4 addresses for the listener and receiver. Confirm the current LAN interface and reserve the receiver address before enabling it.

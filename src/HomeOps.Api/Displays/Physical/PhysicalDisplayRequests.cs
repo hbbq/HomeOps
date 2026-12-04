@@ -133,7 +133,8 @@ internal sealed class PhysicalDisplayRequests(
         }
 
         var allowExtraPanel = profile == PhysicalDisplayProfile.DeveloperOverview && contextualLayout is "b" or "c";
-        response.StatusCode = report is null || !report.IsValid(profile.Panels, allowExtraPanel) ? StatusCodes.Status400BadRequest :
+        response.StatusCode = report is null || !report.IsValid(profile.Panels, allowExtraPanel) ||
+            report.DeveloperTopbar is not null && profile != PhysicalDisplayProfile.DeveloperOverview ? StatusCodes.Status400BadRequest :
             health.ObserveRender(report) ? StatusCodes.Status204NoContent : StatusCodes.Status409Conflict;
     }
 
