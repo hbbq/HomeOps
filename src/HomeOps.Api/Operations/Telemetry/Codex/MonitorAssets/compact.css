@@ -1,0 +1,63 @@
+:root {
+  color-scheme: dark;
+  background: #0c111b;
+  color: #eef4fa;
+  font: .875rem/1.35 "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  --muted: #a6b6c8;
+  --line: #2a384a;
+  --working: #73e5b6;
+  --waiting: #ffce80;
+  --error: #ffa8a8;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+main { padding: .5rem; }
+p { margin: 0; }
+#warning, #empty { padding: .4rem .55rem; color: var(--muted); }
+#warning { color: var(--waiting); }
+#warning:not([hidden]) + #sessions:not(:empty) { margin-top: .25rem; }
+#sessions { display: grid; gap: .4rem; }
+.session { min-width: 0; border: 1px solid var(--line); border-radius: .35rem; background: #111a27; }
+.session[data-active="true"] { border-color: #3a526a; }
+.row {
+  display: grid;
+  grid-template-columns: 1.15rem minmax(0, 1fr) minmax(0, 8rem) minmax(0, 9rem) 6.25rem;
+  align-items: baseline;
+  gap: .55rem;
+  color: var(--muted);
+  padding: .12rem .55rem;
+  min-height: 1.72rem;
+  overflow-wrap: anywhere;
+}
+.root { min-height: 2rem; padding-block: .3rem; background: #172332; border-radius: .3rem; }
+.root:has(+ .agents:not(:empty)) { border-radius: .3rem .3rem 0 0; }
+.agents:not(:empty) { border-top: 1px solid var(--line); }
+.agent { padding-left: 1.45rem; }
+.agent + .agent { border-top: 1px solid #1d2a3a; }
+.identity { min-width: 0; }
+.identity strong { font-weight: 650; }
+.identity > :first-child { margin-right: .55rem; }
+.root[data-tone="working"] .identity, .root[data-tone="waiting"] .identity,
+.agent[data-tone="working"] strong, .agent[data-tone="waiting"] strong,
+.row[data-tone="failure"] strong { color: #eef4fa; }
+.root .project { color: #9dcaff; }
+.root .model { grid-column: 4; }
+.runtime { text-align: right; white-space: nowrap; }
+.status { justify-self: center; align-self: center; font-size: .85rem; line-height: 1; }
+[data-tone="working"] .status { color: var(--working); }
+[data-tone="waiting"] .status { color: #1b2028; background: var(--waiting); border-radius: 50%; width: .72rem; height: .72rem; display: grid; place-items: center; font-size: .48rem; font-weight: 800; }
+[data-tone="failure"] .status { color: var(--error); }
+
+@media (max-width: 42rem) {
+  .row { grid-template-columns: .9rem minmax(0, 1fr) minmax(0, 6.7rem) minmax(0, 6.7rem) 5.3rem; gap: .35rem; }
+}
+
+@media (max-width: 34rem) {
+  .row { grid-template-columns: .9rem minmax(0, 1fr) minmax(0, 1fr) auto; gap: .12rem .45rem; padding-block: .28rem; }
+  .identity { grid-column: 2 / -1; }
+  .role { grid-column: 2; }
+  .root .model { grid-column: 2 / 4; }
+  .runtime { grid-column: 4; }
+}

@@ -9,7 +9,8 @@ internal static class CodexMonitorProjection
         DateTimeOffset? daemonAt, bool runtimeFresh, CodexRolloutBatch rollouts,
         DateTimeOffset? sqliteAt, bool sqliteFresh, bool rolloutFresh, bool includeTaskText,
         CodexMonitorProjects? projects, CodexMonitorLimits? limits, DateTimeOffset now, int recentHours,
-        IReadOnlyDictionary<string, CodexValue<string>>? titles = null, bool completeMetadata = true)
+        IReadOnlyDictionary<string, CodexValue<string>>? titles = null, bool completeMetadata = true,
+        List<CodexCompactSession>? compactSessions = null)
     {
         var indexed = rows.ToDictionary(row => row.Id, StringComparer.Ordinal);
         // When metadata is delayed, preserve visible daemon threads with unclassified identity.
@@ -35,6 +36,13 @@ internal static class CodexMonitorProjection
             if (view.ThreadStatus.Value == "active" ||
                 view.ParentId is null && view.LatestTurn?.Value.EndedAt >= now.AddHours(-recentHours))
                 roots.Add(root.Id);
+        }
+
+        if (compactSessions is not null)
+        {
+            var work = indexed.Values.ToDictionary(row => aliases[row.Id], row =>
+                rollouts.Threads.GetValueOrDefault(row.Id)?.WorkActivityAt, StringComparer.Ordinal);
+            compactSessions.AddRange(CodexCompactMonitor.Build(views, members, work, now));
         }
 
         var spawned = views.Values.Where(row => row.Relation == "subagent").ToLookup(row => row.ParentId);

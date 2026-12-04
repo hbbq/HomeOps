@@ -265,6 +265,25 @@ public sealed class CodexMonitorRolloutTests : IDisposable
     private CodexRolloutFacts Read(CodexRolloutReader reader, CodexThreadRecord thread, bool includeText = false) =>
         reader.Read(_home, [thread], includeText, default).Threads[thread.Id];
 
+    [Fact]
+    public void CompactWorkTimeIgnoresHeartbeatContextAndShutdownButCountsActualMessages()
+    {
+        var path = RolloutPath("work-clock");
+        File.WriteAllText(path, Meta(Root) + Event(1, new { type = "task_complete", turn_id = "turn" }) +
+            Event(9, new { type = "heartbeat" }) + Event(10, new { type = "shutdown_complete" }) +
+            Row("turn_context", 11, new { model = "gpt-6.2-sol", effort = "medium" }));
+        var reader = new CodexRolloutReader(_clock);
+        var record = Record(Root, path);
+        var facts = Read(reader, record);
+        Assert.Equal(Now.AddMinutes(-4).AddSeconds(1), facts.WorkActivityAt);
+        Assert.Equal(Now.AddMinutes(-4).AddSeconds(11), facts.LastActivityAt);
+
+        File.AppendAllText(path, Row("response_item", 12, new { type = "message", role = "assistant" }));
+        Assert.Equal(Now.AddMinutes(-4).AddSeconds(12), Read(reader, record).WorkActivityAt);
+        File.AppendAllText(path, "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",invalid}\n");
+        Assert.True(Read(reader, record).Complete);
+    }
+
     private string RolloutPath(string key)
     {
         var sessions = Path.Combine(_home, "sessions");

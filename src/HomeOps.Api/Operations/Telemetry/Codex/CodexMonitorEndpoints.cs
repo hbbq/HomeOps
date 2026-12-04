@@ -6,6 +6,7 @@ namespace HomeOps.Api.Operations.Telemetry.Codex;
 internal static class CodexMonitorEndpoints
 {
     internal const string Page = "/operations/codex-agent-monitor";
+    internal const string CompactPage = Page + "/compact";
     internal const string Api = "/api/codex-telemetry/v1";
     private const string Assets = "HomeOps.CodexMonitor.";
 
@@ -71,13 +72,21 @@ internal static class CodexMonitorEndpoints
         app.MapGet(Page, () => Asset("index.html", "text/html; charset=utf-8")).ExcludeFromDescription();
         app.MapGet(Page + "/styles.css", () => Asset("styles.css", "text/css; charset=utf-8")).ExcludeFromDescription();
         app.MapGet(Page + "/app.js", () => Asset("app.js", "text/javascript; charset=utf-8")).ExcludeFromDescription();
+        app.MapGet(CompactPage, () => Asset("compact.html", "text/html; charset=utf-8")).ExcludeFromDescription();
+        app.MapGet(CompactPage + "/styles.css", () => Asset("compact.css", "text/css; charset=utf-8")).ExcludeFromDescription();
+        app.MapGet(CompactPage + "/app.js", () => Asset("compact.js", "text/javascript; charset=utf-8")).ExcludeFromDescription();
 
         var api = app.MapGroup(Api).ExcludeFromDescription();
         api.MapGet("/live", (CodexMonitorCollector collector) => ReadOverview(collector.Snapshot));
+        api.MapGet("/compact", (CodexMonitorCollector collector) => ReadCompact(collector.CompactSnapshot));
         api.MapGet("/threads/{id}", (string id, CodexMonitorCollector collector,
             IOptionsMonitor<CodexMonitorOptions> options, TimeProvider clock) =>
             ReadThread(collector.Snapshot, id, options.CurrentValue.IncludeTaskText, clock.GetUtcNow()));
     }
+
+    internal static IResult ReadCompact(CodexCompactSnapshot? snapshot) => snapshot is null
+        ? TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable)
+        : TypedResults.Ok(snapshot);
 
     internal static IResult ReadOverview(CodexLiveSnapshot? snapshot)
     {
@@ -107,6 +116,7 @@ internal static class CodexMonitorEndpoints
     // The static shell can be opened through a user-clicked link. Its data still requires a same-origin GET.
     private static bool UserOpenedPage(HttpContext context) =>
         (string.Equals(context.Request.Path.Value?.TrimEnd('/'), Page, StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(context.Request.Path.Value?.TrimEnd('/'), CompactPage, StringComparison.OrdinalIgnoreCase) ||
          string.Equals(context.Request.Path.Value?.TrimEnd('/'), CodexAnalyticsEndpoints.Page, StringComparison.OrdinalIgnoreCase)) &&
         context.Request.Headers["Sec-Fetch-Mode"] == "navigate" &&
         context.Request.Headers["Sec-Fetch-Dest"] == "document" &&

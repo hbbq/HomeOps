@@ -11,7 +11,7 @@ namespace HomeOps.Api.Operations.Telemetry.Codex;
 internal sealed record CodexRolloutFacts(CodexTurn? Turn, DateTimeOffset? LastActivityAt, string? Model,
     string? Effort, DateTimeOffset? ModelAt, string? Activity, DateTimeOffset? ActivityAt,
     string? Lifecycle, DateTimeOffset? LifecycleAt, CodexRolloutUsage? Usage, IReadOnlyList<CodexRolloutTask> Tasks,
-    bool Complete, DateTimeOffset? ObservedAt = null);
+    bool Complete, DateTimeOffset? ObservedAt = null, DateTimeOffset? WorkActivityAt = null);
 
 internal sealed record CodexRolloutUsage(long Responses, long Input, long CachedInput, long Output, long Reasoning,
     DateTimeOffset? EventAt, string Coverage);
@@ -259,7 +259,9 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
 
     private void Consume(ReadOnlyMemory<byte> line, Rollout state, bool first, bool includeText, DateTimeOffset now)
     {
-        if (line.IsEmpty || (!first && !LooksRelevant(line.Span[..Math.Min(line.Length, 200)])))
+        var prefix = line.Span[..Math.Min(line.Length, 200)];
+        var detailRelevant = first || LooksRelevant(prefix);
+        if (line.IsEmpty || (!detailRelevant && prefix.IndexOf("\"response_item\""u8) < 0))
             return;
 
         try
@@ -314,7 +316,7 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
         }
         catch (JsonException)
         {
-            state.ParseGap = true;
+            if (detailRelevant) state.ParseGap = true;
         }
     }
 
@@ -361,6 +363,7 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
             state.ResponseModelTurn = Label(payload, "turn_id");
         }
         Touch(state, at);
+        TouchWork(state, at);
     }
 
     internal static bool CanReadOwnerless(JsonElement row, long? ownOrdinal, bool ambiguousOrigin) =>
@@ -398,6 +401,11 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
     {
         var kind = String(payload, "type");
         var turnId = Label(payload, "turn_id");
+        if (kind is "task_started" or "turn_started" or "task_complete" or "turn_complete" or
+            "turn_completed" or "turn_aborted" or "turn_failed" or "collab_waiting_begin" or
+            "collab_waiting_end" or "collab_agent_spawn_end" or "collab_agent_interaction_end" or
+            "agent_message" or "agent_reasoning" or "user_message" or "item_completed")
+            TouchWork(state, at);
         switch (kind)
         {
             case "task_started" or "turn_started":
@@ -459,6 +467,9 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
     private void ReadTool(Rollout state, JsonElement payload, DateTimeOffset at, bool includeText)
     {
         var kind = String(payload, "type");
+        if (kind is "function_call" or "function_call_output" or "custom_tool_call" or
+            "custom_tool_call_output" or "message" or "reasoning")
+            TouchWork(state, at);
         var call = Label(payload, "call_id");
         if (kind == "function_call_output" && call is not null)
         {
@@ -578,6 +589,11 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
             state.LastAt = at;
     }
 
+    private static void TouchWork(Rollout state, DateTimeOffset at)
+    {
+        if (state.WorkAt is null || at > state.WorkAt) state.WorkAt = at;
+    }
+
     private static CodexRolloutFacts Snapshot(Rollout state, bool includeText, DateTimeOffset now, long? indexedTokens)
     {
         var responseMatches = state.ResponseModelAt is not null &&
@@ -603,7 +619,7 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
         return new(state.Turn, state.LastAt, responseMatches ? state.ResponseModel : state.Model,
             effort, responseMatches ? state.ResponseModelAt : state.ContextAt, state.Activity,
             state.ActivityAt, state.LastAt > state.ClosedAt || state.ClosedAt is null ? null : "closed", state.ClosedAt,
-            usage, tasks, complete && !state.UsageGap, state.ObservedAt);
+            usage, tasks, complete && !state.UsageGap, state.ObservedAt, state.WorkAt);
     }
 
     internal static FileStream OpenVerified(string home, string path, out FileIdentity? identity, out DateTime creation)
@@ -777,7 +793,7 @@ internal sealed class CodexRolloutReader(TimeProvider clock) : ICodexRolloutRead
         internal bool UsageGap;
         internal bool AmbiguousOrigin;
         internal long? OwnOrdinal;
-        internal DateTimeOffset? Created, LastAt, TurnAt, ActivityAt, ContextAt, ResponseModelAt, UsageAt, ClosedAt, ObservedAt;
+        internal DateTimeOffset? Created, LastAt, WorkAt, TurnAt, ActivityAt, ContextAt, ResponseModelAt, UsageAt, ClosedAt, ObservedAt;
         internal string? Activity, WaitCall, Model, Effort, ContextTurn, ResponseModel, ResponseModelTurn;
         internal CodexTurn? Turn;
         internal long Input, CachedInput, Output, Reasoning;

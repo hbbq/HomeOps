@@ -49,6 +49,12 @@ public sealed class CodexMonitorEndpointTests
         request.Request.Headers["Sec-Fetch-User"] = "?1";
         request.Request.Path = CodexMonitorEndpoints.Page;
         Assert.True(CodexMonitorEndpoints.RequestAllowed(request, 54109));
+        request.Request.Path = CodexMonitorEndpoints.CompactPage + "/";
+        Assert.True(CodexMonitorEndpoints.RequestAllowed(request, 54109));
+        request.Request.Path = CodexMonitorEndpoints.CompactPage + "/app.js";
+        Assert.False(CodexMonitorEndpoints.RequestAllowed(request, 54109));
+        request.Request.Path = CodexMonitorEndpoints.Api + "/compact";
+        Assert.False(CodexMonitorEndpoints.RequestAllowed(request, 54109));
         request.Request.Path = CodexMonitorEndpoints.Api + "/live";
         Assert.False(CodexMonitorEndpoints.RequestAllowed(request, 54109));
         request.Request.Path = CodexAnalyticsEndpoints.Page + "/";

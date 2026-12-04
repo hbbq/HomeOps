@@ -31,12 +31,13 @@ internal sealed class CodexMonitorCollector(
     private readonly string generation = Guid.NewGuid().ToString("N")[..12];
 
     internal CodexLiveSnapshot? Snapshot => Volatile.Read(ref snapshot)?.Live;
+    internal CodexCompactSnapshot? CompactSnapshot => Volatile.Read(ref snapshot)?.Compact;
     internal CodexMonitorSummary? Summary => Snapshot?.Summary;
 
     public CodexDeveloperSummary ReadDeveloperSummary(DateTimeOffset now) =>
         Volatile.Read(ref snapshot)?.Developer.At(now) ?? CodexDeveloperSummary.Unknown;
 
-    private sealed record Published(CodexLiveSnapshot Live, CodexDeveloperSummary Developer);
+    private sealed record Published(CodexLiveSnapshot Live, CodexCompactSnapshot Compact, CodexDeveloperSummary Developer);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -67,7 +68,7 @@ internal sealed class CodexMonitorCollector(
                 {
                     // Codex paths, RPC errors, and malformed records may contain session content.
                     logger.LogWarning("Codex monitor did not complete a collection cycle.");
-                    Publish(clock.GetUtcNow(), [], []);
+                    Publish(clock.GetUtcNow(), [], [], []);
                     await Task.Delay(BudgetBackoff, clock, stoppingToken);
                 }
             } while (await timer.WaitForNextTickAsync(stoppingToken));
@@ -83,7 +84,7 @@ internal sealed class CodexMonitorCollector(
         if (home is null)
         {
             var unavailable = new CodexSourceHealth("appServer", "unavailable", null, "codexHomeMissing");
-            Publish(now, [], [unavailable, unavailable with { Source = "sqlite" }, unavailable with { Source = "jsonl" }]);
+            Publish(now, [], [], [unavailable, unavailable with { Source = "sqlite" }, unavailable with { Source = "jsonl" }]);
             return;
         }
 
@@ -142,10 +143,11 @@ internal sealed class CodexMonitorCollector(
         limits?.BeginCycle(now);
         projects?.BeginCycle(now);
         var titles = titleIndex.Read(home, records.Select(row => row.Id).Concat(loaded).ToHashSet(StringComparer.OrdinalIgnoreCase), now, token);
+        var compactSessions = new List<CodexCompactSession>();
         var threads = CodexMonitorProjection.Build(records, daemon, daemonAt, runtimeFresh, rollouts, sqliteAt,
             Fresh(sqliteAt, now, SourceLifetime), Fresh(rolloutAt, now, SourceLifetime), Options.IncludeTaskText, projects,
-            limits, now, RecentHours, titles, sqlite.Complete);
-        Publish(now, threads,
+            limits, now, RecentHours, titles, sqlite.Complete, compactSessions);
+        Publish(now, threads, compactSessions.ToArray(),
         [
             Source("appServer", daemonAt, runtimeFresh, daemonConnected, daemon.Complete, daemon.Error),
             Source("sqlite", sqliteAt, Fresh(sqliteAt, now, SourceLifetime), sqlite.Error is null, sqlite.Complete && sqlite.TurnHistoryAvailable,
@@ -156,7 +158,7 @@ internal sealed class CodexMonitorCollector(
 
     private int RecentHours => Math.Clamp(Options.RecentHours, 1, 168);
 
-    private void Publish(DateTimeOffset now, CodexLiveThread[] threads, CodexSourceHealth[] sources)
+    private void Publish(DateTimeOffset now, CodexLiveThread[] threads, CodexCompactSession[] compactSessions, CodexSourceHealth[] sources)
     {
         var roots = threads.Where(thread => thread.ParentId is null).Select(thread => thread.Id).ToArray();
         var runtime = sources.Any(source => source.Source == "appServer" && source.State == "healthy");
@@ -175,7 +177,7 @@ internal sealed class CodexMonitorCollector(
             daemonConnected, metadata);
         var live = new CodexLiveSnapshot(1, $"{generation}-{++revision}", now, RecentHours, Options.IncludeTaskText,
             new CodexMonitorCoverage(coverage, "configuredLocalHomeAndDaemon", runtime, metadata, log), sources, summary, roots, threads);
-        Volatile.Write(ref snapshot, new Published(live, developer));
+        Volatile.Write(ref snapshot, new Published(live, new(now, sources, compactSessions), developer));
     }
 
     private static bool Fresh(DateTimeOffset? at, DateTimeOffset now, TimeSpan lifetime) => at.HasValue && now - at.Value < lifetime;
