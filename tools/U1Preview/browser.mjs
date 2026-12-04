@@ -23,10 +23,17 @@ browser.on("error", error => { startError = error; });
 let page;
 
 const retainedIds = ["codex-capacity", "claude-short", "claude-long", "codex-activity", "wakatime", "commits", "openai"];
-const captures = new Set(["preparation", "bed-leveling", "flow-calibration", "unknown-flow-heads", "multi-tool", "paused", "finalizing",
-  "completed", "cancelled", "error", "connection-loss", "missing-metadata", "unknown-action", "long-name", "early-print", "unavailable-eta"]);
-const receiverStates = ["preparation", "bed-leveling", "flow-calibration", "unknown-flow-heads", "paused", "finalizing",
-  "completed", "error", "connection-loss"];
+const captures = new Set(["preparation", "bed-soaking", "bed-leveling", "flow-calibration", "unknown-flow-heads", "multi-tool",
+  "revised-eta", "near-completion", "paused", "finalizing", "completed", "cancelled", "error", "connection-loss",
+  "missing-metadata", "unknown-action", "long-name", "early-print", "unavailable-eta"]);
+const receiverStates = ["preparation", "bed-soaking", "bed-leveling", "flow-calibration", "unknown-flow-heads", "paused", "finalizing",
+  "completed", "error", "connection-loss", "unavailable-eta"];
+const totalPercent = {
+  preparation: 2, "bed-soaking": 9, "bed-leveling": 8, "flow-calibration": 3,
+  "early-print": 4, "mid-print": 49, "revised-eta": 44, "near-completion": 99,
+  "multi-tool": 70, completed: 100, "completed-without-model-progress": 100,
+  "thumbnail-failure": 49, "stale-model-progress": 49, "long-name": 49, "lease-expiry": 49,
+};
 const launchId = "0123456789abcdef0123456789abcdef";
 const results = { desktop: [], receiver: [] };
 const errors = [];
@@ -49,7 +56,7 @@ try {
   await page.send("Runtime.enable");
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `
     window.__fixtureDocument = Math.random();
-    if (location.pathname.startsWith("/operations/developer-overview") && window === window.parent) {
+    if (location.pathname.startsWith("/operations/developer-overview")) {
       const schedule = window.setTimeout.bind(window);
       window.setTimeout = (fn, delay, ...args) => schedule(fn, delay === 10000 ? 200 : delay, ...args);
     }
@@ -82,15 +89,21 @@ try {
     for (const scenario of states) {
       preview.setFixture(layout, scenario);
       const current = await expectBoard(layout, scenario);
+      if (scenario === "mid-print") await screenshot("layout-" + layout + "-mid-print");
+      else if (layout === "c" && captures.has(scenario)) await screenshot("state-" + scenario);
       assert.equal(current.document, baseline.document, "Fixture transitions use the same document");
       assertBoard(current, layout, scenario);
       if (layout === "c") assertOriginalWidths(current, baseline);
       results.desktop.push({ layout, scenario, panels: current.panels.map(item => item.id),
-        plots: current.plots, printer: current.printer?.rect ?? null, titleClipped: current.printer?.titleClipped ?? false });
-      if (scenario === "mid-print") await screenshot("layout-" + layout + "-mid-print");
-      else if (layout === "c" && captures.has(scenario)) await screenshot("state-" + scenario);
+        plots: current.plots, printer: current.printer?.rect ?? null, titleClipped: current.printer?.titleClipped ?? false,
+        totalProgress: current.printer?.totalProgress, activityProgress: current.printer?.activityProgress });
     }
   }
+
+  const midPrint = results.desktop.find(result => result.layout === "c" && result.scenario === "mid-print");
+  const revised = results.desktop.find(result => result.layout === "c" && result.scenario === "revised-eta");
+  assert.ok(revised.totalProgress.percent < midPrint.totalProgress.percent, "Revised ETA can reduce job progress");
+  assert.ok(revised.activityProgress.percent > midPrint.activityProgress.percent, "Printing advances independently");
 
   preview.setFixture("b", "missing-metadata");
   await expectBoard("b", "missing-metadata");
@@ -120,15 +133,16 @@ try {
   assert.equal(expired.document, baseline.document);
   assert.deepEqual(expired.panels, baseline.panels);
 
-  preview.setFixture("b", "lease-expiry");
+  preview.setFixture("c", "lease-expiry");
   preview.setOverviewOnline(true);
-  await expectBoard("b", "lease-expiry");
-  await eventually("local freshness lease expiry", async () => {
+  await expectBoard("c", "lease-expiry");
+  const localStale = await eventually("local freshness lease expiry", async () => {
     const current = await readBoard();
     return current?.connection === "online" && current.printer?.freshness === "stale" && current;
   });
-  preview.setFixture("b", "mid-print");
-  const recovered = await expectBoard("b", "mid-print");
+  assert.equal(localStale.printer.progressCount, 0, "Both layout C indicators disappear at local freshness expiry");
+  preview.setFixture("c", "mid-print");
+  const recovered = await expectBoard("c", "mid-print");
   assert.equal(recovered.connection, "online");
   assert.equal(recovered.document, baseline.document);
 
@@ -163,7 +177,7 @@ try {
     const previousSequence = preview.reports.at(-1)?.sequence ?? 0;
     report = await observeReceiver(8, 1, previousSequence);
     assert.equal(report.documentId, receiverDocumentId);
-    if (["preparation", "unknown-flow-heads", "paused", "finalizing"].includes(scenario))
+    if (["preparation", "bed-soaking", "bed-leveling", "unknown-flow-heads", "paused", "finalizing"].includes(scenario))
       await screenshot("receiver-c-" + scenario);
     results.receiver.push({ layout: "c", scenario, ...report });
   }
@@ -175,6 +189,8 @@ try {
   results.feedReads = preview.reads;
   results.checks = ["Baseline and idle geometry", "All fixture transitions in one desktop document",
     "Built-in media error placeholder", "Local stale and visibility expiry", "Both feeds",
+    "Independent progress, ETA revisions, terminal outcomes and unavailable inputs",
+    "Readable and unclipped layout C indicators with intact metric labels",
     "Layout C retains all seven original widget widths",
     "Receiver iframe fit and advancing heartbeat across layout C printer states", "Receiver compatibility shims"];
   await writeFile(join(artifacts, "verification.json"), JSON.stringify(results, null, 2) + "\n");
@@ -214,13 +230,35 @@ async function readBoard(physical = false) {
     const pane = board.querySelector("#contextual-panel:not([hidden])");
     const picture = pane?.querySelector(".printer-image");
     const job = pane?.querySelector(".printer-job");
+    const activity = pane?.querySelector(".printer-activity");
     const font = el => el ? parseFloat(w.getComputedStyle(el).fontSize) : null;
+    const clipped = el => el.scrollWidth > el.clientWidth + 1 ||
+      (w.getComputedStyle(el).overflowY !== "visible" && el.scrollHeight > el.clientHeight + 1);
+    const progressRow = selector => {
+      const row = pane.querySelector(selector);
+      const track = row?.querySelector("[role=progressbar]");
+      if (!track) return null;
+      const value = row.querySelector(".printer-progress-value");
+      const label = row.querySelector(".printer-progress-label");
+      return {
+        percent: Number(track.getAttribute("aria-valuenow")),
+        accessibleLabel: track.getAttribute("aria-label"),
+        value: value?.textContent,
+        label: label?.textContent,
+        valueSize: font(value),
+        labelSize: font(label),
+        clipped: [row, value, label].some(el => !el || clipped(el)),
+        rect: box(row),
+        trackWidth: box(track).width,
+      };
+    };
     return {
       document: w.__fixtureDocument,
       ready: board.dataset.displayFeedReady === "true",
       layout: board.dataset.contextualLayout ?? "",
       connection: board.querySelector(".connection").dataset.connection,
-      status: [".clock-value", "#indoor strong", "#outdoor strong", "#weather-symbol", ".connection"].map(q => board.querySelector(q).textContent.trim()),
+      status: [".clock-value", "#indoor strong", "#outdoor strong"].map(q => board.querySelector(q).textContent.trim())
+        .concat(["#weather-symbol", ".connection"].map(q => board.querySelector(q).getAttribute("aria-label"))),
       failedWidgets: visible.filter(el => el.hasAttribute("data-failed") || el.querySelector("[data-failed=true]")).length,
       scroll: [d.documentElement.scrollWidth, d.documentElement.scrollHeight],
       panels: visible.map(node => ({ id: node.id, ...box(node) })),
@@ -229,7 +267,10 @@ async function readBoard(physical = false) {
       printer: pane ? {
         state: pane.dataset.state, freshness: pane.dataset.freshness, rect: box(pane),
         title: job.title, titleClipped: job.scrollWidth > job.clientWidth || job.scrollHeight > job.clientHeight,
-        activity: pane.querySelector(".printer-activity").textContent,
+        activity: activity.textContent,
+        activityTitle: activity.title,
+        activityClipped: activity.scrollWidth > activity.clientWidth + 1 ||
+          activity.scrollHeight - activity.clientHeight > parseFloat(w.getComputedStyle(activity).lineHeight) / 2,
         warning: pane.querySelector(".printer-warning").textContent,
         metrics: [...pane.querySelectorAll(".printer-metric")].map(el => el.textContent.trim()),
         tools: pane.querySelectorAll(".printer-tool").length,
@@ -239,12 +280,22 @@ async function readBoard(physical = false) {
         thumbnailFailed: picture.complete && picture.naturalWidth === 0 && picture.hidden,
         calibration: pane.querySelector(".printer-calibration").textContent,
         progress: pane.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow"),
-        progressSize: font(pane.querySelector(".printer-progress-value")),
+        progressCount: pane.querySelectorAll("[role=progressbar]").length,
+        totalProgress: progressRow(".printer-total-progress"),
+        activityProgress: progressRow(".printer-activity-progress"),
+        metricDetails: [...pane.querySelectorAll(".printer-metric")].map(el => {
+          const label = el.querySelector(".printer-label");
+          const value = el.querySelector(".printer-metric-value");
+          return {
+            label: label.textContent, value: value.textContent,
+            clipped: [label, value].some(node => node.scrollWidth > node.clientWidth + 1),
+          };
+        }),
         timingSize: font(pane.querySelector(".printer-metric-value")),
         thumbnailSize: box(pane.querySelector(".printer-thumbnail")),
         activeHeads: [...pane.querySelectorAll(".printer-tool[data-active=true] .printer-tool-state strong")].map(el => el.textContent),
         swatchWidths: [...pane.querySelectorAll(".printer-swatch")].map(el => box(el).width),
-        activityTop: box(pane.querySelector(".printer-activity")).y,
+        activityTop: box(activity).y,
         jobTop: box(job).y,
         headingEnd: box(pane.querySelector(".printer-header")).x + box(pane.querySelector(".printer-header")).width,
         warningStart: box(pane.querySelector(".printer-warning")).x,
@@ -267,13 +318,22 @@ async function expectBoard(layout, scenario, physical) {
     if (!current?.ready) return null;
     if (fixture.visible === false) return !current.printer && current;
     const panel = current.printer;
-    if (!panel || current.layout !== layout || panel.state !== fixture.state || panel.activity !== fixture.activity ||
+    const activityText = layout === "c" && fixture.preparationProgressBasis === "Bed soak" ? "Soaking bed" : fixture.activity;
+    if (!panel || current.layout !== layout || panel.state !== fixture.state || panel.activity !== activityText ||
+      panel.activityTitle !== fixture.activity ||
       panel.title !== (fixture.jobName ?? "Modular sensor enclosure.gcode").replace(/\.gcode$/i, "") ||
       panel.freshness !== (fixture.stale ? "stale" : "fresh") ||
       (fixture.noMetadata && panel.hasImageSource) ||
       panel.thumbnail === Boolean(fixture.noMetadata || fixture.brokenThumbnail)) return null;
-    if (fixture.preparationProgress != null && panel.progress !== String(fixture.preparationProgress * 100)) return null;
-    if (fixture.progress != null) {
+    if (layout === "c") {
+      const activity = expectedActivity(fixture);
+      if ((panel.totalProgress?.percent ?? null) !== (totalPercent[scenario] ?? null) ||
+        (panel.activityProgress?.percent ?? null) !== (activity?.percent ?? null) ||
+        panel.activityProgress?.label !== activity?.label ||
+        !matchesTiming(panel, fixture, layout)) return null;
+    } else if (fixture.preparationProgress != null && panel.progress !== String(fixture.preparationProgress * 100)) {
+      return null;
+    } else if (fixture.progress != null) {
       const progress = Math.round(fixture.progress * 100);
       const percent = fixture.state === "completed" ? progress : Math.min(99, progress);
       if (panel.progress !== String(percent)) return null;
@@ -305,6 +365,8 @@ function assertBoard(current, layout, scenario) {
   assert.ok(current.printer.bed.includes("Bed"), scenario);
   assert.equal(current.printer.visibleOverflow, false, scenario);
   if (layout !== "c") {
+    assert.equal(current.printer.totalProgress, null, scenario);
+    assert.equal(current.printer.activityProgress, null, scenario);
     assert.ok(current.printer.heroEnd <= current.printer.metricsTop, layout + " printer hero overlaps metrics: " + scenario);
     assert.ok(current.printer.metricsEnd <= current.printer.thermalsTop, layout + " metrics overlap print heads: " + scenario);
   } else {
@@ -312,9 +374,22 @@ function assertBoard(current, layout, scenario) {
     assert.ok(current.printer.headingEnd <= current.printer.warningStart, scenario + " warning overlaps heading");
     if (fixture.state === "preparing") {
       assert.ok(current.printer.activityTop < current.printer.jobTop, scenario + " should lead with machine activity");
-      if (fixture.preparationProgress == null) assert.equal(current.printer.progress, undefined);
+      assert.equal(current.printer.activityClipped, false, scenario + " machine activity clips");
     }
-    if (fixture.progress != null) assert.ok(current.printer.progressSize >= 50, scenario);
+    const total = totalPercent[scenario];
+    const activity = expectedActivity(fixture);
+    assert.equal(current.printer.progressCount, Number(total != null) + Number(activity != null), scenario);
+    assertProgress(current.printer.totalProgress, total == null ? null : { percent: total, label: "Job progress", approximate: total !== 100 },
+      current.printer.rect, 44, 18, scenario);
+    assertProgress(current.printer.activityProgress, activity, current.printer.rect, 22, 16, scenario);
+    if (total != null && activity) {
+      const primary = current.printer.totalProgress;
+      const secondary = current.printer.activityProgress;
+      assert.ok(primary.valueSize > secondary.valueSize, scenario + " job percentage should be larger");
+      assert.ok(primary.rect.y + primary.rect.height <= secondary.rect.y + 1, scenario + " progress rows overlap");
+    }
+    const timing = current.printer.metricDetails.slice(0, 2);
+    assert.ok(timing.every(metric => !metric.clipped), scenario + " timing metrics clip: " + JSON.stringify(timing));
     if (fixture.state === "printing" && ["mid-print", "multi-tool"].includes(scenario)) assert.ok(current.printer.timingSize >= 38, scenario);
     assert.deepEqual(current.printer.activeHeads, fixture.stale ? [] : (fixture.tools ?? fixtures["mid-print"].tools ??
       [{ number: 1, state: "active" }]).filter(tool => tool.state === "active").map(tool => "T" + tool.number), scenario);
@@ -328,12 +403,49 @@ function assertBoard(current, layout, scenario) {
   if (fixture.calibration?.flow)
     assert.match(current.printer.calibration, scenario === "unknown-flow-heads" ? /selected.*flow.*heads unconfirmed/i : /selected.*flow.*T2/i);
   if (fixture.uncertainty) assert.ok(current.printer.calibration.includes(fixture.uncertainty), scenario);
-  const jobForecast = !fixture.stale && (fixture.preparationAllowance || fixture.state === "printing" && fixture.forecast);
-  const remaining = jobForecast ? /Job remaining.*≈/ : fixture.uncertainty ? /After prep.*≈/
-    : fixture.state === "paused" ? /Slicer left.*≈/ : /Remaining.*Unavailable/;
-  const finish = jobForecast ? /Est\. finish.*≈\s*\d{2}:\d{2}/ : /Est\. finish.*Unavailable/;
-  assert.ok(current.printer.metrics.some(value => remaining.test(value)), `${scenario}: ${current.printer.metrics}`);
-  assert.ok(current.printer.metrics.some(value => finish.test(value)), `${scenario}: ${current.printer.metrics}`);
+  assert.ok(matchesTiming(current.printer, fixture, layout), `${scenario}: ${current.printer.metrics}`);
+}
+
+function expectedActivity(fixture) {
+  if (fixture.stale) return null;
+  if (fixture.state === "printing" && fixture.progress != null && (fixture.modelAge ?? 0) <= 20_000) {
+    return { percent: Math.min(99, Math.round(fixture.progress * 100)), label: "Print progress", approximate: true };
+  }
+  if (fixture.state === "preparing" && fixture.preparationProgress != null) {
+    const label = fixture.preparationProgressBasis === "Bed soak" ? "Bed soaking" : "Bed probing";
+    return { percent: Math.round(fixture.preparationProgress * 100), label, approximate: false };
+  }
+  return null;
+}
+
+function assertProgress(row, expected, panel, minValueSize, minLabelSize, scenario) {
+  if (expected == null) {
+    assert.equal(row, null, scenario);
+    return;
+  }
+  const { percent, label, approximate } = expected;
+  assert.equal(row.percent, percent, scenario);
+  assert.equal(row.accessibleLabel, label, scenario);
+  assert.equal(row.label, label, scenario);
+  assert.equal(row.value, (approximate ? "≈ " : "") + percent + "%", scenario);
+  assert.ok(row.valueSize >= minValueSize && row.labelSize >= minLabelSize, scenario + " progress label sizes");
+  assert.equal(row.clipped, false, scenario + " progress label clips: " + JSON.stringify(row));
+  assert.ok(row.trackWidth > 100, scenario + " progress bar width");
+  assert.ok(row.rect.x >= panel.x && row.rect.y >= panel.y && row.rect.x + row.rect.width <= panel.x + panel.width &&
+    row.rect.y + row.rect.height <= panel.y + panel.height, scenario + " progress row extends beyond the panel");
+}
+
+function matchesTiming(panel, fixture, layout) {
+  const jobForecast = !fixture.stale && (fixture.forecastAge ?? 0) <= 20_000 &&
+    (fixture.preparationAllowance || fixture.state === "printing" && fixture.forecast);
+  const [remaining, finish] = panel.metricDetails;
+  const remainingLabel = jobForecast ? layout === "c" ? "Remaining" : "Job remaining"
+    : fixture.uncertainty ? "After prep" : fixture.state === "paused" ? layout === "c" ? "Print left" : "Slicer left"
+    : "Remaining";
+  const finishLabel = layout === "c" ? "ETA" : "Est. finish";
+  const workShown = jobForecast || fixture.uncertainty || fixture.state === "paused";
+  return remaining.label === remainingLabel && (workShown ? /^≈ /.test(remaining.value) : remaining.value === "Unavailable") &&
+    finish.label === finishLabel && (jobForecast ? /^≈\s*\d{2}:\d{2}/.test(finish.value) : finish.value === "Unavailable");
 }
 
 function assertOriginalWidths(current, baseline) {

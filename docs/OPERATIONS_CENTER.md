@@ -75,6 +75,8 @@ The default checkpoint is `App_Data/operations/attention-v1.json` relative to th
 
 The [Snapmaker U1 Phase 3A review](operations-center/snapmaker-u1-phase3a.md) includes Developer Overview fixture previews and optional provider settings.
 
+Developer Overview layout C shows estimated **Job progress** from the printer's job elapsed divided by job elapsed plus full-job remaining. The printer clock includes preparation, calibration, and any time spent paused. Progress can resume after HomeOps restarts during a print when both readings are fresh. The primary bar is unavailable during pauses and finalization, with stale data or without a full-job forecast. A successful terminal state displays 100%. A separate activity bar appears for the bed soak timer, probe points or supported print progress. The diagnostics retain the timing and activity sources.
+
 ## Architecture and API
 
 The module lives in `HomeOps.Api/Operations`. Each source has its own server-side polling loop, timeout and cache entry. `GET /api/operations` reads these entries without contacting any source. The response has `serverTime`, `sources` and the six newest retained `activity` events. The presentation API remains read-only and restricted to direct loopback by default. A reverse proxy can make external requests appear local. Expose this projection only through a trusted, access-controlled route if needed.

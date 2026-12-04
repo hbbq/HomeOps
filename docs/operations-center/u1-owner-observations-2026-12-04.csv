@@ -1,0 +1,18 @@
+local_time,activity,homeops_eta_local,homeops_progress,native_remaining_min,native_progress_percent
+12:43,Start / Homing,13:44,,,0
+12:45,Flow calibration,13:44,,,0
+12:49,Priming,13:44,,,0
+12:52,Bed soaking,13:44,subphase 0–100%,,0
+12:53,Bed probing,13:44,subphase 0–100%,,0
+12:58,Preparing print,13:44,,,0
+12:59,Printing,13:44,1%,45,2
+13:07,Printing,13:44,18%,38,17
+13:19,Printing,13:44,45%,24,48
+13:25,Printing,13:44,58%,20,57
+13:30,Printing,13:45,68%,16,64
+13:37,Printing,13:45,83%,11,77
+13:40,Printing,13:44,90%,7,85
+13:43,Printing,13:45,96%,4,93
+13:44,Printing,13:45,98%,2,96
+13:44:32,Observed print completion,,,,
+13:44:44,Observed full completion,,,,

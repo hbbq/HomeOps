@@ -46,6 +46,9 @@ public sealed class U1ProviderTests
         fixture.Transport.Plan = Encoding.UTF8.GetBytes(EtaPlan.PadRight(10_000));
         var end = EtaPlan.IndexOf("PRINT_END", StringComparison.Ordinal);
         var model = await fixture.Read("printing", layer: 4, duration: 500, position: end - 1);
+        Assert.Equal(500, model.Estimates.JobElapsed?.Value);
+        Assert.Equal("printerTotalDuration", model.Estimates.JobElapsed?.Source);
+        Assert.Equal(model.Estimates.TotalJobRemaining?.ObservedAt, model.Estimates.JobElapsed?.ObservedAt);
         Assert.Equal(500, model.Estimates.TotalJobRemaining?.Value);
         Assert.Equal("m73FileCheckpoint", model.Estimates.TotalJobRemaining?.Source);
         var pause = await fixture.Read("paused", layer: 4, duration: 502, position: end - 1);

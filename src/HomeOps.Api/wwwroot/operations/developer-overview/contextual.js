@@ -7,6 +7,8 @@ const states = new Map([
   ["completed", "Completed"], ["cancelled", "Cancelled"], ["error", "Error"], ["unknown", "Unknown activity"],
 ]);
 const toolStates = new Map([["active", "Active"], ["parked", "Parked"], ["switching", "Switching"]]);
+const preparationProgressLabels = new Map([["Bed soak", "Bed soaking"], ["Mesh probe points", "Bed probing"]]);
+const printProgressSources = ["m73FileCheckpoint", "slicerDisplay", "layerFraction"];
 const finishDayFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", day: "numeric", month: "short" });
 const finishFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", timeStyle: "short" });
 const thumbnailPattern = /^\/api\/operations\/snapmaker-u1\/thumbnail\/[0-9a-f]{32}$/;
@@ -144,6 +146,43 @@ function progress(content) {
   return null;
 }
 
+function layoutCProgress(content, stale, now) {
+  const readings = { total: null, activity: null };
+  if (stale) return readings;
+  const terminalAt = instant(content.terminalAt);
+  if (content.state === "completed" && Number.isFinite(terminalAt) && terminalAt <= now) {
+    readings.total = { value: 1, label: "Job progress" };
+    return readings;
+  }
+  if (content.state !== "preparing" && content.state !== "printing") return readings;
+
+  const estimates = content.estimates ?? {};
+  const elapsed = estimates.jobElapsed;
+  const remaining = estimates.totalJobRemaining;
+  const elapsedSeconds = activeForecast(elapsed, now);
+  const remainingSeconds = activeForecast(remaining, now);
+  if (elapsed?.scope === "job" && remaining?.scope === "job" &&
+      instant(elapsed.observedAt) === instant(remaining.observedAt) &&
+      nonnegative(elapsedSeconds) && nonnegative(remainingSeconds) && remainingSeconds > 0) {
+    readings.total = { value: Math.min(.99, elapsedSeconds / (elapsedSeconds + remainingSeconds)),
+      label: "Job progress", approximate: true };
+  }
+
+  const age = now - instant(content.observedAt);
+  const preparationLabel = preparationProgressLabels.get(content.preparationProgressBasis);
+  if (content.state === "preparing" && preparationLabel && age >= 0 && age <= 20_000 &&
+      fraction(content.preparationProgress)) {
+    readings.activity = { value: content.preparationProgress, label: preparationLabel };
+  }
+  const model = estimates.modelProgress;
+  const modelProgress = activeForecast(model, now);
+  if (content.state === "printing" && model?.scope === "model" &&
+      printProgressSources.includes(model.source) && fraction(modelProgress)) {
+    readings.activity = { value: Math.min(.99, modelProgress), label: "Print progress", approximate: true };
+  }
+  return readings;
+}
+
 function renderProgress(reading, state) {
   if (!reading) return el("span", "printer-progress-unavailable", state === "preparing" ? "" : "Progress unavailable");
   const percentage = reading.value === 1 ? 100 : Math.min(99, Math.round(reading.value * 100));
@@ -159,7 +198,8 @@ function renderProgress(reading, state) {
     el("span", "printer-progress-label", reading.label));
 }
 
-function createPrinterView() {
+function createPrinterView(layout) {
+  const dual = layout === "c";
   const state = el("span", "printer-state");
   const title = el("h3", "printer-job");
   const activity = el("p", "printer-activity");
@@ -192,14 +232,15 @@ function createPrinterView() {
   picture.addEventListener("error", () => showThumbnail(false));
 
   let lastThumbnail = "";
-  return { panel, render(content, stale, forecast) {
+  return { panel, render(content, stale, forecast, progressReadings) {
     panel.dataset.state = content.state;
     panel.dataset.freshness = stale ? "stale" : "fresh";
     state.textContent = states.get(content.state);
     title.textContent = text(content.jobName).replace(/\.gcode$/i, "").trim() || "Job name unavailable";
     title.title = title.textContent;
-    activity.textContent = text(content.activity);
-    activity.title = activity.textContent;
+    activity.title = text(content.activity);
+    activity.textContent = dual && content.state === "preparing" &&
+      (content.actionCode === 257 || content.preparationProgressBasis === "Bed soak") ? "Soaking bed" : activity.title;
     const thumbnailUrl = text(content.thumbnailUrl);
     const url = thumbnailPattern.test(thumbnailUrl) ? thumbnailUrl : "";
     if (url !== lastThumbnail) {
@@ -211,10 +252,25 @@ function createPrinterView() {
     const readings = content.estimates ?? {};
     options.textContent = [printerCalibration(content), forecast.uncertainty].filter(Boolean).join(" · ");
     options.title = options.textContent;
-    detail.replaceChildren(renderProgress(progress(content), content.state));
+    if (dual) {
+      const { total, activity } = progressReadings;
+      const primary = total ? renderProgress(total, content.state)
+        : el("span", "printer-progress-unavailable", "Job progress unavailable");
+      primary.classList.add("printer-total-progress");
+      detail.replaceChildren(primary);
+      if (activity) {
+        const secondary = renderProgress(activity, content.state);
+        secondary.classList.add("printer-activity-progress");
+        detail.append(secondary);
+      }
+    } else {
+      detail.replaceChildren(renderProgress(progress(content), content.state));
+    }
+    const remainingLabel = dual && forecast.label === "Job remaining" ? "Remaining"
+      : dual && forecast.label === "Slicer left" ? "Print left" : forecast.label;
     metrics.replaceChildren(
-      measure(forecast.label, forecast.remaining),
-      measure("Est. finish", forecast.finish),
+      measure(remainingLabel, forecast.remaining),
+      measure(dual ? "ETA" : "Est. finish", forecast.finish),
       measure(stale ? "Last layers" : "Layers", layers(content.layer, content.totalLayers)),
       measure(stale ? "Last elapsed" : "Job elapsed", duration(readings.jobElapsed?.value)),
     );
@@ -269,7 +325,7 @@ export function mountContextualPanels(board) {
     const layout = snapshot.contextualLayout;
     if (!current || item.kind !== last.item.kind || layout !== last.layout) {
       current?.panel.remove();
-      current = contextualViews.get(item.kind).create();
+      current = contextualViews.get(item.kind).create(layout);
       board.dataset.contextualLayout = layout;
       replaced.hidden = layout === "a";
       if (layout === "a") activity.insertBefore(current.panel, replaced);
@@ -282,13 +338,15 @@ export function mountContextualPanels(board) {
     const observed = instant(item.content.observedAt);
     const age = Number.isFinite(observed) ? Math.max(0, Math.floor((now - observed) / 1000)) : null;
     const forecast = printerForecasts(item.content, stale, now);
+    const readings = layout === "c" ? layoutCProgress(item.content, stale, now) : null;
     const changed = item !== last.item || layout !== last.layout || stale !== last.stale;
     if (changed || forecast.label !== last.forecast?.label ||
       forecast.remaining !== last.forecast?.remaining || forecast.finish !== last.forecast?.finish ||
-      forecast.uncertainty !== last.forecast?.uncertainty)
-      current.render(item.content, stale, forecast);
+      forecast.uncertainty !== last.forecast?.uncertainty ||
+      readings?.total?.value !== last.readings?.total?.value || readings?.activity?.value !== last.readings?.activity?.value)
+      current.render(item.content, stale, forecast, readings);
     if (changed || stale && age !== last.age)
       current.renderWarning(item.content, stale, age);
-    last = { item, layout, stale, age, forecast };
+    last = { item, layout, stale, age, forecast, readings };
   };
 }

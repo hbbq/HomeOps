@@ -262,7 +262,15 @@
   letter-spacing: -.045em;
   line-height: 1;
 }
-#board[data-contextual-layout="c"] .printer-panel[data-state="preparing"] .printer-progress-value { font-size: 44px; }
+#board[data-contextual-layout="c"] .printer-detail { display: grid; gap: 12px; }
+#board[data-contextual-layout="c"] .printer-activity-progress { gap: 3px 12px; }
+#board[data-contextual-layout="c"] .printer-activity-progress .printer-progress-value {
+  font-size: 28px;
+  color: var(--muted);
+  letter-spacing: -.02em;
+}
+#board[data-contextual-layout="c"] .printer-activity-progress .printer-progress-track { height: 6px; }
+#board[data-contextual-layout="c"] .printer-activity-progress .printer-progress-fill { background: #91a6b6; }
 #board[data-contextual-layout="c"] .printer-metrics {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: 1.22fr 1fr;

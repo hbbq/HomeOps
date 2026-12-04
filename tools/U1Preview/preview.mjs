@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import { claudeSnapshot, fixtures, layouts, overviewSnapshot, previewClock, thumbnailPath } from "./fixtures.mjs";
+import { prototypeFixtures, prototypeProgressSource } from "./progress-prototype.mjs";
 
 const operations = new URL("../../src/HomeOps.Api/wwwroot/operations/", import.meta.url);
 const desktop = "/operations/developer-overview";
@@ -13,11 +14,25 @@ const heartbeat = '<script src="/operations/physical-display/heartbeat.js"></scr
 const policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
   "connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'";
 const types = { js: "text/javascript", css: "text/css", html: "text/html" };
-const fixtureMenu = Object.fromEntries(Object.entries(fixtures).map(([id, fixture]) => [id, fixture.label]));
 
-export async function createPreview(port = 0) {
+export async function createPreview(port = 0, { prototype = false } = {}) {
+  const availableFixtures = prototype ? prototypeFixtures : fixtures;
+  const menu = Object.fromEntries(Object.entries(availableFixtures).map(([id, fixture]) => [id, fixture.label]));
   const now = previewClock();
-  let selected = { layout: "c", scenario: "mid-print", changedAt: now() };
+  let selected = { layout: "c", scenario: prototype ? "model" : "mid-print", changedAt: now() };
+  const snapshotTime = () => prototype
+    ? Date.parse("2026-12-04T11:43:13Z") + availableFixtures[selected.scenario].elapsed * 1000 : now();
+  function retimeCapacity(source) {
+    if (!prototype) return source;
+    const copy = structuredClone(source);
+    const offset = snapshotTime() - Date.parse(copy.data.history.at(-1).timestamp);
+    for (const window of copy.data.windows) window.resetsAt = new Date(Date.parse(window.resetsAt) + offset).toISOString();
+    for (const item of copy.data.history) {
+      item.timestamp = new Date(Date.parse(item.timestamp) + offset).toISOString();
+      item.resetsAt = new Date(Date.parse(item.resetsAt) + offset).toISOString();
+    }
+    return copy;
+  }
   let overviewOnline = true;
 
   const reports = [];
@@ -26,7 +41,7 @@ export async function createPreview(port = 0) {
 
   function setFixture(layout, scenario) {
     if (layout !== "" && !Object.hasOwn(layouts, layout)) throw new Error("Unknown layout");
-    if (!Object.hasOwn(fixtures, scenario)) throw new Error("Unknown scenario");
+    if (!Object.hasOwn(availableFixtures, scenario)) throw new Error("Unknown scenario");
     selected = { layout, scenario, changedAt: now() };
   }
 
@@ -80,18 +95,24 @@ export async function createPreview(port = 0) {
     if (request.method !== "GET") { response.writeHead(405).end(); return; }
 
     if (path === "/preview-state") {
-      json({ layouts, fixtures: fixtureMenu, layout: selected.layout, scenario: selected.scenario });
+      json({ layouts, fixtures: menu, layout: selected.layout, scenario: selected.scenario });
       return;
     }
     if (path === overviewPath) {
       overviewReads++;
       if (!overviewOnline) { response.writeHead(503).end(); return; }
-      json(overviewSnapshot(now(), selected.layout, selected.scenario, selected.changedAt));
+      const fixture = availableFixtures[selected.scenario];
+      const snapshotNow = snapshotTime();
+      const snapshot = overviewSnapshot(snapshotNow, selected.layout, selected.scenario, prototype ? snapshotNow : selected.changedAt, fixture);
+      snapshot.codexCapacity = retimeCapacity(snapshot.codexCapacity);
+      json(snapshot);
       return;
     }
     if (path === claudePath) {
       claudeReads++;
-      json(claudeSnapshot(now()));
+      const snapshot = claudeSnapshot(snapshotTime());
+      snapshot.source = retimeCapacity(snapshot.source);
+      json(snapshot);
       return;
     }
     if (path === thumbnailPath) {
@@ -117,7 +138,15 @@ export async function createPreview(port = 0) {
     }
     const asset = /^\/operations\/((developer-overview|overview|hybrid|physical-display)\/[a-z0-9.-]+\.(js|css))$/.exec(path);
     if (asset && !asset[1].includes("..")) {
-      const content = await readFile(new URL(asset[1], operations)).catch(() => null);
+      let content = await readFile(new URL(asset[1], operations)).catch(() => null);
+      if (content && prototype && asset[1] === "developer-overview/contextual.js") {
+        content = content.toString().replace('const dual = layout === "c";', "const dual = false;")
+          .replace("detail.replaceChildren(renderProgress(progress(content), content.state));",
+          "detail.replaceChildren(...prototypeProgress(content, stale));") + "\n" + prototypeProgressSource;
+      }
+      if (content && prototype && asset[1] === "developer-overview/contextual.css") {
+        content = content.toString() + await readFile(new URL("progress-prototype.css", import.meta.url), "utf8");
+      }
       if (content) { send(types[asset[3]] + "; charset=utf-8", content); return; }
     }
     response.writeHead(404).end();

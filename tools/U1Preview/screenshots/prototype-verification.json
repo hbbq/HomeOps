@@ -1,0 +1,132 @@
+[
+  {
+    "id": "homing",
+    "total": 2,
+    "current": null,
+    "clipped": [],
+    "rect": {
+      "x": 18,
+      "y": 774,
+      "width": 1884,
+      "height": 288
+    },
+    "overflow": false
+  },
+  {
+    "id": "soak",
+    "total": 15,
+    "current": 50,
+    "clipped": [],
+    "rect": {
+      "x": 18,
+      "y": 774,
+      "width": 1884,
+      "height": 288
+    },
+    "overflow": false
+  },
+  {
+    "id": "probing",
+    "total": 20,
+    "current": 37,
+    "clipped": [],
+    "rect": {
+      "x": 18,
+      "y": 774,
+      "width": 1884,
+      "height": 288
+    },
+    "overflow": false
+  },
+  {
+    "id": "model",
+    "total": 57,
+    "current": 46,
+    "clipped": [],
+    "rect": {
+      "x": 18,
+      "y": 774,
+      "width": 1884,
+      "height": 288
+    },
+    "overflow": false
+  },
+  {
+    "id": "revised",
+    "total": 53,
+    "current": 47,
+    "clipped": [],
+    "rect": {
+      "x": 18,
+      "y": 774,
+      "width": 1884,
+      "height": 288
+    },
+    "overflow": false
+  },
+  {
+    "id": "paused",
+    "total": null,
+    "current": null,
+    "clipped": [],
+    "rect": {
+      "x": 18,
+      "y": 774,
+      "width": 1884,
+      "height": 288
+    },
+    "overflow": false
+  },
+  {
+    "id": "unavailable",
+    "total": null,
+    "current": 53,
+    "clipped": [],
+    "rect": {
+      "x": 18,
+      "y": 774,
+      "width": 1884,
+      "height": 288
+    },
+    "overflow": false
+  },
+  {
+    "id": "stale",
+    "total": null,
+    "current": null,
+    "clipped": [],
+    "rect": {
+      "x": 18,
+      "y": 774,
+      "width": 1884,
+      "height": 288
+    },
+    "overflow": false
+  },
+  {
+    "id": "finalizing",
+    "total": null,
+    "current": null,
+    "clipped": [],
+    "rect": {
+      "x": 18,
+      "y": 774,
+      "width": 1884,
+      "height": 288
+    },
+    "overflow": false
+  },
+  {
+    "id": "completed",
+    "total": 100,
+    "current": null,
+    "clipped": [],
+    "rect": {
+      "x": 18,
+      "y": 774,
+      "width": 1884,
+      "height": 288
+    },
+    "overflow": false
+  }
+]

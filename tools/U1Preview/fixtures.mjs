@@ -77,6 +77,9 @@ const cooling = tools.map(tool => ({ ...tool, target: 0, state: "parked" }));
 export const fixtures = {
   idle: { label: "Idle", visible: false },
   preparation: { label: "Normal preparation", ...preparing, preparationAllowance: 315 },
+  "bed-soaking": { label: "Timed bed soak", ...preparing, activity: "Soaking bed at target temperature",
+    elapsed: 537, prepared: 537, preparationProgress: 0.5, preparationProgressBasis: "Bed soak",
+    calibration: { bedLeveling: true }, preparationAllowance: 315 + 405 },
   "bed-leveling": { label: "Optional bed leveling", ...preparing, activity: "Probing bed mesh",
     elapsed: 500, prepared: 500, preparationProgress: 0.4, preparationProgressBasis: "Mesh probe points",
     calibration: { bedLeveling: true }, preparationAllowance: 315 + 405 },
@@ -86,6 +89,8 @@ export const fixtures = {
     calibration: { flow: true, flowTools: [true, true, true, true] }, uncertainty: "Flow calibration heads unconfirmed" },
   "early-print": { label: "Early printing", ...printing, layer: 3, elapsed: 244, progress: 0.02 },
   "mid-print": { label: "Mid-print", ...printing },
+  "revised-eta": { label: "Revised ETA", ...printing, elapsed: 2934, progress: 0.47, remaining: 3800 },
+  "near-completion": { label: "Almost complete", ...printing, layer: 164, elapsed: 5939, progress: 1, remaining: 10 },
   "multi-tool": { label: "Multi-tool printing", ...printing, activity: "Printing with head 2", layer: 119,
     elapsed: 4205, progress: 0.68, tools: tools.map(tool => ({ ...tool, state: tool.number === 2 ? "active" : "parked" })) },
   paused: { label: "Paused", ...printing, state: "paused", activity: "Job paused", warnings: ["Head 2 filament needs attention"] },
@@ -93,8 +98,12 @@ export const fixtures = {
     progress: 1, elapsed: 5940, tools: cooling },
   completed: { label: "Completed", ...printing, state: "completed", activity: "Print complete", layer: 164,
     progress: 1, elapsed: 6090, tools: cooling, terminal: true },
-  cancelled: { label: "Cancelled", ...printing, state: "cancelled", activity: "Print cancelled", tools: cooling, terminal: true },
-  error: { label: "Error", ...printing, state: "error", activity: "Printer error",
+  "completed-without-model-progress": { label: "Completed without model progress", ...printing, state: "completed",
+    activity: "Print complete", layer: 164, progress: null, elapsed: 6090, tools: cooling, terminal: true },
+  "unconfirmed-completion": { label: "Completion without terminal observation", ...printing, state: "completed",
+    activity: "Print complete", layer: 164, progress: 1, elapsed: 6090, tools: cooling },
+  cancelled: { label: "Cancelled", ...printing, state: "cancelled", activity: "Print cancelled", progress: 1, tools: cooling, terminal: true },
+  error: { label: "Error", ...printing, state: "error", activity: "Printer error", progress: 1,
     warnings: ["Nozzle heating fault on head 2"], tools: cooling, terminal: true },
   "connection-loss": { label: "Temporary printer connection loss", ...printing, stale: true },
   "extended-offline": { label: "Extended printer offline", visible: false },
@@ -102,13 +111,16 @@ export const fixtures = {
   "missing-metadata": { label: "Missing metadata or thumbnail", ...printing, noMetadata: true, totalLayers: null, progress: null, forecast: false },
   "unknown-action": { label: "Unknown machine action", ...preparing, state: "unknown", activity: "Unknown machine action (512)" },
   "unavailable-eta": { label: "Unavailable ETA", ...printing, elapsed: 3374, layer: 88, progress: 0.53, forecast: false },
+  "unavailable-elapsed": { label: "Unavailable job elapsed", ...printing, elapsed: null },
+  "stale-eta": { label: "Stale ETA during live printing", ...printing, forecastAge: 28_000 },
+  "stale-model-progress": { label: "Stale model progress with fresh ETA", ...printing, modelAge: 28_000 },
   "long-name": { label: "Long job name", ...printing,
     jobName: "Modular sensor enclosure for workshop ventilation · production housing, cable interface and interchangeable mounting brackets.gcode" },
   "lease-expiry": { label: "Local freshness and visibility expiry", ...printing, progress: 0.47, freshnessDuration: 2100, leaseDuration: 5500 },
 };
 
-export function overviewSnapshot(now, layout, scenario, stateChangedAt) {
-  const fixture = fixtures[scenario];
+export function overviewSnapshot(now, layout, scenario, stateChangedAt, fixtureOverride) {
+  const fixture = fixtureOverride ?? fixtures[scenario];
   const base = { serverTime: iso(now), ...dashboard,
     codexCapacity: envelope("appServer", now, [codex], { credits: { balance: 32 }, resetCreditsAvailable: 4_300_000 }) };
   if (!layout) return base;
@@ -116,13 +128,14 @@ export function overviewSnapshot(now, layout, scenario, stateChangedAt) {
 
   const obs = fixture.stale ? stateChangedAt - 28_000 : fixture.leaseDuration ? stateChangedAt : now;
   const observedAt = iso(obs);
-  const metric = (value, scope, source, confidence = "observed") =>
-    value == null ? null : { value, scope, source, confidence, observedAt };
+  const metric = (value, scope, source, confidence = "observed", measuredAt = observedAt) =>
+    value == null ? null : { value, scope, source, confidence, observedAt: measuredAt };
   const modelBudget = slicerSeconds * (1 - (fixture.progress ?? 0.03));
-  const estimatedJobRemaining = fixture.preparationAllowance
+  const estimatedJobRemaining = fixture.remaining ?? (fixture.preparationAllowance
     ? modelBudget + Math.max(0, fixture.preparationAllowance - fixture.elapsed)
-    : fixture.state === "printing" && fixture.forecast ? modelBudget : null;
+    : fixture.state === "printing" && fixture.forecast ? modelBudget : null);
   const estimateSource = fixture.state === "preparing" ? "preparationAllowanceAndM73Plan" : "m73FileCheckpoint";
+  const forecastAt = obs - (fixture.forecastAge ?? 0);
   return {
     ...base, contextualLayout: layout, contextualPanels: [{
       kind: "snapmaker-u1", priority: 100, freshness: fixture.stale ? "stale" : "fresh",
@@ -131,6 +144,7 @@ export function overviewSnapshot(now, layout, scenario, stateChangedAt) {
       content: {
         state: fixture.state, runId: "fixture-run-1", jobName: fixture.jobName ?? "Modular sensor enclosure.gcode",
         observedAt, terminalAt: fixture.terminal ? iso(stateChangedAt) : null,
+        prototypeActivity: fixture.prototypeActivity ?? null,
         activity: fixture.activity, preparationProgress: fixture.preparationProgress ?? null,
         preparationProgressBasis: fixture.preparationProgressBasis ?? null,
         selectedCalibration: { ...calibration, ...fixture.calibration }, layer: fixture.layer, totalLayers: fixture.totalLayers,
@@ -141,11 +155,12 @@ export function overviewSnapshot(now, layout, scenario, stateChangedAt) {
           jobElapsed: metric(fixture.elapsed, "job", "printerTotalDuration"),
           preparationElapsed: metric(fixture.prepared, "preparation", "observedPreparation"),
           slicerDuration: fixture.noMetadata ? null : metric(slicerSeconds, "slicerPlan", "moonrakerFileMetadata", "provisional"),
-          modelProgress: metric(fixture.progress, "model", fixture.progressSource, "provisional"),
+          modelProgress: metric(fixture.progress, "model", fixture.progressSource, "provisional", iso(obs - (fixture.modelAge ?? 0))),
           printRemaining: fixture.state === "paused" ? metric(modelBudget, "slicerPlan", "m73FileCheckpoint", "provisional")
             : fixture.uncertainty ? metric(modelBudget, "afterPreparation", "m73StartupCheckpoint", "provisional") : null,
-          totalJobRemaining: metric(estimatedJobRemaining, "job", estimateSource, "provisional"),
-          completionTime: metric(estimatedJobRemaining == null ? null : iso(obs + estimatedJobRemaining * 1000), "job", estimateSource, "provisional"),
+          totalJobRemaining: metric(estimatedJobRemaining, "job", estimateSource, "provisional", iso(forecastAt)),
+          completionTime: metric(estimatedJobRemaining == null ? null : iso(forecastAt + estimatedJobRemaining * 1000),
+            "job", estimateSource, "provisional", iso(forecastAt)),
           uncertainty: fixture.uncertainty ?? null,
         },
       },

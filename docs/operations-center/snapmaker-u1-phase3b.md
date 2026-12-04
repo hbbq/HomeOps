@@ -43,3 +43,5 @@ With the original setting unset, the prep estimator provided the 3,010-second af
 ## Validation
 
 Compare later captures through the Phase 2C replay tool. Track model ETA error, coverage, finish stability, preparation and calibration duration, transition behavior, and finalization separately. Validate bed leveling on an independent repeat, preferably using the same slice and build plate with leveling on and off. Independent touchscreen observations are needed for native parity.
+
+The [4 December 2026 combined preparation replay](snapmaker-u1-2026-12-04.md) covers a subsequent flow-plus-leveling run, paired owner observations, and a proposed progress presentation.

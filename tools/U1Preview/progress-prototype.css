@@ -1,0 +1,14 @@
+/* Local design experiment: scoped to the existing C printer detail region. */
+#board[data-contextual-layout="c"] .printer-detail { display: grid; gap: 12px; }
+#board[data-contextual-layout="c"] .printer-panel .prototype-total .printer-progress-value,
+#board[data-contextual-layout="c"] .printer-panel[data-state="preparing"] .prototype-total .printer-progress-value { font-size: 55px; }
+#board[data-contextual-layout="c"] .prototype-current { gap: 3px 12px; }
+#board[data-contextual-layout="c"] .printer-panel .prototype-current .printer-progress-value,
+#board[data-contextual-layout="c"] .printer-panel[data-state="preparing"] .prototype-current .printer-progress-value {
+  font-size: 28px; color: var(--muted); letter-spacing: -.02em;
+}
+#board[data-contextual-layout="c"] .prototype-current .printer-progress-track { height: 6px; }
+#board[data-contextual-layout="c"] .prototype-current .printer-progress-fill { background: #91a6b6; }
+#board[data-contextual-layout="c"] .prototype-current .printer-progress-label { font-size: 18px; }
+#board[data-contextual-layout="c"] .prototype-no-estimate { color: var(--muted); font-size: 20px; line-height: 1.2; }
+#board[data-contextual-layout="c"] .printer-calibration { font-size: 18px; }
