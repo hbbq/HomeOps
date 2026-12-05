@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { overviewSnapshot, thumbnailPath } from "../tools/U1Preview/fixtures.mjs";
 
 const assets = new URL("../src/HomeOps.Api/wwwroot/", import.meta.url);
 const profilePath = "/operations/developer-overview";
@@ -29,19 +30,30 @@ let offline;
 let summary;
 let officeWeather;
 let contextualLayout;
+let printerActive;
+let waitingSessions;
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
   const json = (data, status = 200) => res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(data));
   if (path === overviewPath) {
+    const now = Date.now();
+    const printer = overviewSnapshot(now, contextualLayout, "mid-print", now);
+    const contextualPanels = printerActive ? printer.contextualPanels ?? [] : [];
+    if (waitingSessions?.length) contextualPanels.push({
+      kind: "codex-waiting-for-input", priority: 75, freshness: "fresh",
+      freshUntil: stamp(now + 60_000), expiresAt: stamp(now + 120_000),
+      content: { count: waitingSessions.length, sessions: waitingSessions },
+    });
     return json({
-      serverTime: stamp(Date.now()),
+      ...(waitingSessions ? printer : { activity, openAi: { days: days(30) } }),
+      serverTime: stamp(now),
       status: officeWeather,
-      activity, openAi: { days: days(30) }, codexMonitor: summary, contextualLayout,
-      contextualPanels: contextualLayout ? [{
-        kind: "snapmaker-u1", priority: 1, freshness: "fresh", expiresAt: stamp(Date.now() + 120_000),
-        content: { state: "printing", observedAt: stamp(Date.now()), jobName: "Fixture print" },
-      }] : [],
+      codexMonitor: summary, contextualLayout, contextualPanels,
     }, offline ? 503 : 200);
+  }
+  if (path === thumbnailPath) {
+    const thumbnail = await readFile(new URL("../tools/U1Preview/fixture-enclosure.png", import.meta.url));
+    return res.writeHead(200, { "Content-Type": "image/png" }).end(thumbnail);
   }
   if (path === "/api/operations/claude-capacity") return json({ source: { status: "disabled" } });
   if (path === "/render-heartbeat" && req.method === "POST") {
@@ -111,7 +123,7 @@ try {
   await call("Page.addScriptToEvaluateOnNewDocument", {
     source: "(" + function () {
       const set = window.setTimeout.bind(window);
-      window.setTimeout = (handler, delay, ...args) => set(handler, delay === 10000 ? 45 : delay, ...args);
+      window.setTimeout = (handler, delay, ...args) => set(handler, delay === 10000 && handler?.name === "poll" ? 45 : delay, ...args);
       if (parent !== window) {
         delete Object.hasOwn;
         delete Array.prototype.at;
@@ -127,6 +139,7 @@ try {
     summary = counts([0, 0, 0]);
     const initialContextualLayout = receiver ? "c" : null;
     contextualLayout = initialContextualLayout;
+    printerActive = receiver;
     officeWeather = { indoorTemperature: 22.4, outdoorTemperature: 3.8, weatherSymbol: 2 };
     await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: false });
     if (receiver) await call("Emulation.setUserAgentOverride", {
@@ -180,6 +193,7 @@ try {
       assert.deepEqual(weatherLayout.positions, baseline.positions);
     }
 
+    printerActive = true;
     for (const layout of ["a", "b", "c", null, initialContextualLayout]) {
       contextualLayout = layout;
       const view = await until(async () => {
@@ -227,6 +241,7 @@ try {
         awaitPromise: true, returnByValue: true,
       });
       assert.deepEqual(weather.result.value, [], "All 27 weather paths and the fallback draw within the SVG viewBox");
+      await verifyContextualPanels(inspect, call, baseline);
     }
     console.log("Verified " + mode + " topbar with a " + width + "×" + height + " viewport");
   }
@@ -245,8 +260,116 @@ function counts([activeSessions, activeAgents, inputSessions], coverage = "obser
   return { activeSessions, activeAgents, inputSessions, coverage, observedAt: stamp(Date.now()), freshUntil: stamp(expires) };
 }
 
-async function until(read, description) {
-  const deadline = Date.now() + 9000;
+async function verifyContextualPanels(inspect, call, baseline) {
+  const printerKind = "snapmaker-u1";
+  const waitingKind = "codex-waiting-for-input";
+  const awaitPanel = async (kind, rotating, description, matches = () => true, timeout) => {
+    const layout = await until(async () => {
+      const current = await inspect();
+      return current?.contextual.kind === kind && current.contextual.rotating === rotating && matches(current) && current;
+    }, description, timeout);
+    assert.ok(layout.noOverlap && layout.panelsFit);
+    assert.equal(layout.hasScroll, false);
+    assert.deepEqual(layout.positions, baseline.positions);
+    return layout.contextual;
+  };
+  const screenshot = async kind => {
+    const { data } = await call("Page.captureScreenshot", { format: "png" });
+    await writeFile(join(artifacts, "receiver-" + kind + ".png"), Buffer.from(data, "base64"));
+  };
+  const assertDualProgress = printer => assert.deepEqual(printer.progress, [["Job progress", "49"], ["Print progress", "46"]]);
+  const assertRotationDelay = (started, description) => {
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed >= 9_750 && elapsed <= 12_500, `${description} took ${elapsed} ms`);
+  };
+
+  const printerOnly = await awaitPanel(printerKind, false, "printer without rotation");
+  assertDualProgress(printerOnly);
+  printerActive = false;
+  const empty = await awaitPanel(null, false, "base board restored without contextual panels", layout =>
+    layout.contextualLayout === null && layout.panelCount === 7);
+  assert.deepEqual(empty.mountedKinds, []);
+
+  const now = Date.now();
+  const sessions = [
+    ["HomeOps", "Review backup alert routing for the workshop and upstairs sensors before the winter maintenance window, including verification for an offline gateway, recovered sensor readings, delayed notifications, and the final handoff to the monitoring dashboard"],
+    ["Resident display layout and room occupancy diagnostics for the shared workshop and upstairs rooms", "Choose a room status layout"],
+    ["ProjectDelve", "Confirm the migration window"],
+    ["AgentController", "Review the updated release checklist"],
+    ["Robot", "Choose a battery charging limit"],
+    ["TinyConsole", "Review serial port detection"],
+    ["Realm", "Approve the export destination"],
+  ].map(([project, title], index) => ({ project, title, waitingSince: stamp(now - (48 - index * 6) * 60_000) }));
+  summary = counts([9, 17, 0]);
+  waitingSessions = sessions;
+  const first = await awaitPanel(waitingKind, false, "Codex without rotation and with independent topbar counts", layout =>
+    layout.counts[0] === "9" && layout.counts[1] === "17" && !layout.inputVisible);
+  const firstShown = Date.now();
+  const assertPage = (panel, page, entries) => {
+    assert.deepEqual(panel.rows.map(({ title, project }) => ({ title, project })),
+      entries.map(({ title, project }) => ({ title, project })));
+    assert.deepEqual(panel.page?.match(/\d+/g), [String(page), "3"]);
+    assert.match(panel.count, /\b7\b/);
+    assert.ok(panel.rows.every(row => row.fits && /\d/.test(row.elapsed)));
+    assert.deepEqual(panel.bounds, printerOnly.bounds, "Both contextual views use the same receiver slot");
+  };
+  assertPage(first, 1, sessions.slice(0, 3));
+  assert.ok(first.rows[0].titleClipped, "Long titles clip within the first row");
+  assert.ok(first.rows[1].projectClipped, "Long project names clip within the second row");
+
+  const second = await awaitPanel(waitingKind, false, "second Codex page with no other panel", layout =>
+    layout.contextual.rows[0]?.title === sessions[3].title, 13_000);
+  assertRotationDelay(firstShown, "Paging a single Codex panel");
+  assertPage(second, 2, sessions.slice(3, 6));
+  waitingSessions = sessions.map((session, index) => index === 3 ? { ...session, title: "Review the approved release checklist" } : session);
+  await awaitPanel(waitingKind, false, "updated session stays on the current Codex page", layout =>
+    layout.contextual.rows[0]?.title === waitingSessions[3].title);
+
+  summary = counts([9, 17, 7]);
+  printerActive = true;
+  const printerRotating = await awaitPanel(printerKind, true, "newly activated printer in the shared slot", layout =>
+    layout.inputVisible && layout.counts[2] === "7");
+  const printerShown = Date.now();
+  assert.deepEqual(printerRotating.mountedKinds.toSorted(), [waitingKind, printerKind]);
+  assertDualProgress(printerRotating);
+  await screenshot(printerKind);
+
+  const third = await awaitPanel(waitingKind, true, "Codex returns on its next page", () => true, 13_000);
+  const waitingShown = Date.now();
+  assertRotationDelay(printerShown, "Switching from the printer to Codex with recurring feed updates");
+  assertPage(third, 3, sessions.slice(6));
+
+  const returnedPrinter = await awaitPanel(printerKind, true, "automatic rotation back to the printer", () => true, 13_000);
+  assertRotationDelay(waitingShown, "Switching from Codex to the printer");
+  assertDualProgress(returnedPrinter);
+
+  const returnedWaiting = await awaitPanel(waitingKind, true, "Codex pages wrap on its next appearance", () => true, 13_000);
+  assertPage(returnedWaiting, 1, sessions.slice(0, 3));
+  await screenshot(waitingKind);
+
+  printerActive = false;
+  const soleWaiting = await awaitPanel(waitingKind, false, "inactive hidden printer removed from the rotation");
+  assertPage(soleWaiting, 1, sessions.slice(0, 3));
+  assert.deepEqual(soleWaiting.mountedKinds, [waitingKind]);
+  waitingSessions = null;
+  await awaitPanel(null, false, "both panels deactivated", layout => layout.contextualLayout === null && layout.panelCount === 7);
+
+  printerActive = true;
+  waitingSessions = sessions;
+  await awaitPanel(printerKind, true, "simultaneously activated panels show the higher priority printer first");
+  waitingSessions = null;
+  await awaitPanel(printerKind, false, "printer remains visible after hidden Codex deactivates");
+  waitingSessions = sessions.slice(0, 1);
+  const newWaiting = await awaitPanel(waitingKind, true, "newly waiting session takes over from the printer");
+  assert.deepEqual(newWaiting.rows.map(row => row.title), [sessions[0].title]);
+  assert.match(newWaiting.count, /\b1\b/);
+  assert.equal(newWaiting.page, "");
+  waitingSessions = null;
+  assertDualProgress(await awaitPanel(printerKind, false, "printer resumes when the visible Codex panel deactivates"));
+}
+
+async function until(read, description, timeout = 9_000) {
+  const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const value = await read();
     if (value) return value;
@@ -286,6 +409,36 @@ function readLayout(receiver) {
     panel.right <= boardBounds.right + tolerance && panel.bottom <= boardBounds.bottom + tolerance &&
     panels.slice(index + 1).every(other => panel.right <= other.left + tolerance || other.right <= panel.left + tolerance ||
       panel.bottom <= other.top + tolerance || other.bottom <= panel.top + tolerance));
+  const panel = doc.getElementById("contextual-panel");
+  const shown = node => Boolean(node?.getClientRects().length) && style(node).visibility === "visible";
+  const contains = (outer, inner) => inner.top + tolerance >= outer.top && inner.left + tolerance >= outer.left &&
+    inner.right <= outer.right + tolerance && inner.bottom <= outer.bottom + tolerance;
+  const clipped = node => node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight;
+  const rows = Array.from(panel?.querySelectorAll(".codex-waiting-row") ?? []).filter(shown);
+  const contextual = {
+    kind: panel?.dataset.contextualKind ?? null,
+    rotating: shown(doc.querySelector(".contextual-rotation")),
+    mountedKinds: Array.from(doc.querySelectorAll("[data-contextual-kind]"), node => node.dataset.contextualKind),
+    progress: Array.from(panel?.querySelectorAll("[role=progressbar]") ?? [], node =>
+      [node.getAttribute("aria-label"), node.getAttribute("aria-valuenow")]),
+    count: panel?.querySelector(".codex-waiting-count")?.textContent,
+    page: panel?.querySelector(".codex-waiting-page")?.textContent,
+    bounds: panel ? rect(panel).toJSON() : null,
+    rows: rows.map((row, index) => {
+      const title = row.querySelector(".codex-waiting-title");
+      const project = row.querySelector(".codex-waiting-project");
+      const elapsed = row.querySelector(".codex-waiting-elapsed");
+      const bounds = rect(row);
+      const cells = [project, title, elapsed].map(rect);
+      return {
+        title: title.textContent, project: project.textContent, elapsed: elapsed.textContent,
+        titleClipped: clipped(title), projectClipped: clipped(project),
+        fits: contains(rect(panel), bounds) && cells.every(cell => contains(bounds, cell)) &&
+          cells[0].right <= cells[1].left + tolerance && cells[1].right <= cells[2].left + tolerance &&
+          (index === 0 || rect(rows[index - 1]).bottom <= bounds.top + tolerance),
+      };
+    }),
+  };
   return {
     counts: metrics.map((node, i) => i === 2 && inputStyle.visibility !== "visible" ? "—" : node.querySelector("strong").textContent),
     labels: metrics.map(node => node.getAttribute("aria-label")),
@@ -294,7 +447,7 @@ function readLayout(receiver) {
     inputVisible: inputStyle.visibility === "visible", inputColor: inputStyle.color,
     positions, noOverlap, boardWidth: board.offsetWidth, boardHeight: board.offsetHeight,
     panelCount: elements.length, panelsFit,
-    contextualLayout: board.dataset.contextualLayout ?? null,
+    contextualLayout: board.dataset.contextualLayout ?? null, contextual,
     headerHeight: doc.querySelector(".status-bar").offsetHeight,
     fonts: ["#clock", "#indoor strong", ".codex-monitor-count strong"].map(selector => style(doc.querySelector(selector)).fontSize),
     hasScroll: doc.documentElement.scrollHeight > doc.defaultView.innerHeight || doc.documentElement.scrollWidth > doc.defaultView.innerWidth,

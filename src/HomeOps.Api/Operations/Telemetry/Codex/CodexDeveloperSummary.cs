@@ -5,11 +5,12 @@ internal interface ICodexDeveloperSummarySource
     CodexDeveloperSummary ReadDeveloperSummary(DateTimeOffset now);
 }
 
-// This is the entire Codex Monitor contract for Developer Overview and the LAN receiver.
 internal sealed record CodexDeveloperSummary(int? ActiveSessions, int? ActiveAgents, int? InputSessions,
     string Coverage, DateTimeOffset? ObservedAt, DateTimeOffset? FreshUntil)
 {
     internal static readonly CodexDeveloperSummary Unknown = new(null, null, null, "unknown", null, null);
+
+    internal CodexWaitingSession[] WaitingSessions { get; init; } = [];
 
     // Check runtime freshness on the host. Browser expiry is longer than the ordinary
     // display feed interval so an otherwise healthy ten-second poll does not flicker.
@@ -19,20 +20,24 @@ internal sealed record CodexDeveloperSummary(int? ActiveSessions, int? ActiveAge
             : Unknown with { ObservedAt = ObservedAt };
 }
 
-internal sealed record CodexSummaryCounts(int ActiveSessions, int ActiveAgents, int InputSessions, bool IdentityComplete)
+internal sealed record CodexWaitingSession(string? Title, string? Project, DateTimeOffset? WaitingSince);
+
+internal sealed record CodexSummaryCounts(int ActiveSessions, int ActiveAgents, CodexWaitingSession[] WaitingSessions,
+    bool IdentityComplete)
 {
+    internal int InputSessions => WaitingSessions.Length;
+
     internal static CodexSummaryCounts Count(IEnumerable<CodexLiveThread> threads)
     {
         var unique = threads.DistinctBy(thread => thread.Id).ToDictionary(thread => thread.Id, StringComparer.Ordinal);
         HashSet<string> activeRoots = new(StringComparer.Ordinal);
-        HashSet<string> inputRoots = new(StringComparer.Ordinal);
+        Dictionary<string, DateTimeOffset?> inputRoots = new(StringComparer.Ordinal);
         var agents = 0;
         var complete = true;
         foreach (var thread in unique.Values)
         {
             if (thread.ThreadStatus.Value != "active") continue;
 
-            var needsInput = thread.Activity.Value is "waitingOnUserInput" or "waitingOnApproval";
             if (thread.Relation == "subagent") agents++;
 
             var owner = FindRoot(thread, unique);
@@ -43,10 +48,32 @@ internal sealed record CodexSummaryCounts(int ActiveSessions, int ActiveAgents, 
             }
 
             if (thread.Id == owner || thread.Relation == "subagent") activeRoots.Add(owner);
-            if (needsInput) inputRoots.Add(owner);
+            if (thread.Activity.Value is "waitingOnUserInput" or "waitingOnApproval")
+            {
+                // The first outstanding request determines a session's wait time. An undated request makes it unknown.
+                var since = WaitingSince(thread);
+                if (inputRoots.TryGetValue(owner, out var previous) && (previous is null || previous < since))
+                    since = previous;
+                inputRoots[owner] = since;
+            }
         }
 
-        return new(activeRoots.Count, agents, inputRoots.Count, complete);
+        var waitingSessions = inputRoots.OrderBy(item => !item.Value.HasValue).ThenBy(item => item.Value)
+            .ThenBy(item => item.Key, StringComparer.Ordinal).Select(item => WaitingSession(unique[item.Key], item.Value)).ToArray();
+        return new(activeRoots.Count, agents, waitingSessions, complete);
+    }
+
+    private static DateTimeOffset? WaitingSince(CodexLiveThread thread) =>
+        thread.Activity.Evidence is { Freshness: "fresh", EventAt: { } since, ObservedAt: { } at } &&
+        since <= at && (thread.CreatedAt is not { } createdAt || since >= createdAt) ? since : null;
+
+    private static CodexWaitingSession WaitingSession(CodexLiveThread root, DateTimeOffset? since)
+    {
+        var title = root.Title is { Evidence.Source: "appServer" or "sqlite" or "sessionIndex" } named
+            ? CodexMonitorProjects.SafeText(named.Value, 160) : null;
+        var project = root.Project is { } label && label.IndexOfAny(['/', '\\', ':']) < 0
+            ? CodexMonitorProjects.SafeText(label, 64) : null;
+        return new(title, project, since);
     }
 
     private static string? FindRoot(CodexLiveThread thread, Dictionary<string, CodexLiveThread> unique)
@@ -68,7 +95,7 @@ internal sealed record CodexSummaryCounts(int ActiveSessions, int ActiveAgents, 
 
         var complete = runtime.State == "healthy" && metadataComplete && IdentityComplete;
         return new(Report(ActiveSessions), Report(ActiveAgents), Report(InputSessions),
-            complete ? "observedScope" : "partial", at, at.AddSeconds(18));
+            complete ? "observedScope" : "partial", at, at.AddSeconds(18)) { WaitingSessions = WaitingSessions };
 
         int? Report(int count) => count > 0 || complete ? count : null;
     }

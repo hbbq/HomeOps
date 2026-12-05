@@ -1,6 +1,7 @@
 using System.Text.Json;
 using HomeOps.Api.Displays.Physical;
 using HomeOps.Api.Operations;
+using HomeOps.Api.Operations.Telemetry.Codex;
 using Xunit;
 
 namespace HomeOps.Api.Tests;
@@ -36,6 +37,29 @@ public sealed class ContextualDisplayTests
     }
 
     [Fact]
+    public void InputPanelClearsIndependentlyOfThePrinter()
+    {
+        var summary = new CodexDeveloperSummary(1, 0, 1, "observedScope", Start, Start.AddSeconds(18))
+        {
+            WaitingSessions = [new("Fix display", "HomeOps", null)]
+        };
+        var printer = Printer();
+        using var waiting = JsonDocument.Parse(Project(printer, Start, codex: summary));
+        var panels = waiting.RootElement.GetProperty("contextualPanels");
+        Assert.Equal(new[] { "snapmaker-u1", "codex-waiting-for-input" },
+            panels.EnumerateArray().Select(panel => panel.GetProperty("kind").GetString()));
+        Assert.Equal(summary.FreshUntil, panels[1].GetProperty("expiresAt").GetDateTimeOffset());
+
+        var cleared = summary with { InputSessions = 0, WaitingSessions = [] };
+        using var done = JsonDocument.Parse(Project(printer, Start.AddSeconds(1), codex: cleared));
+        using var expired = JsonDocument.Parse(Project(printer, Start.AddSeconds(6), codex: summary.At(Start.AddSeconds(6))));
+        Assert.Equal("snapmaker-u1", Assert.Single(done.RootElement.GetProperty("contextualPanels").EnumerateArray())
+            .GetProperty("kind").GetString());
+        Assert.Equal("snapmaker-u1", Assert.Single(expired.RootElement.GetProperty("contextualPanels").EnumerateArray())
+            .GetProperty("kind").GetString());
+    }
+
+    [Fact]
     public void PrinterFailureDoesNotAgeTheOverviewAndExpiredLeaseRemovesThePanel()
     {
         var printer = Printer();
@@ -68,13 +92,14 @@ public sealed class ContextualDisplayTests
         new("printing", "fixture-run", "Model.gcode", Start, null, "Model layer", null, null, null,
             1, 100, [], new(50, 60), [], null, new()) { ConsecutiveActiveObservations = 2 };
 
-    private static byte[] Project(U1Telemetry printer, DateTimeOffset now, string? layout = "b", bool online = true)
+    private static byte[] Project(U1Telemetry printer, DateTimeOffset now, string? layout = "b", bool online = true,
+        CodexDeveloperSummary? codex = null)
     {
         var sources = new Dictionary<string, OperationsSourceSnapshot>
         {
             [U1OperationsSource.SourceKey] = new(online ? "ready" : "offline", online ? "online" : "offline",
                 "fresh", now, printer.ObservedAt, printer.ObservedAt, printer.ObservedAt, printer)
         };
-        return DeveloperDisplayProjection.ProjectOverview(new(now, sources, []), contextualLayout: layout);
+        return DeveloperDisplayProjection.ProjectOverview(new(now, sources, []), contextualLayout: layout, codexMonitor: codex);
     }
 }

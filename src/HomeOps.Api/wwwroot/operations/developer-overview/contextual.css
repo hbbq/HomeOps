@@ -1,6 +1,25 @@
 /* The base board owns the tracks until a contextual view is active. */
 #board[data-contextual-layout="a"] #wakatime[hidden],
+.contextual-host [hidden],
 .printer-panel [hidden] { display: none; }
+
+.contextual-host {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.contextual-rotation {
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  display: flex;
+  gap: 5px;
+  pointer-events: none;
+}
+.contextual-rotation > span { width: 5px; height: 5px; border-radius: 50%; background: #435969; }
+.contextual-rotation > .current { background: var(--muted); }
 
 #board[data-contextual-layout="b"] {
   grid-template-columns: minmax(0, 1fr) 490px;
@@ -9,7 +28,7 @@
 #board[data-contextual-layout="c"] .status-bar { grid-column: 1 / -1; }
 #board[data-contextual-layout="b"] .capacity-row { grid-area: 2 / 1; }
 #board[data-contextual-layout="b"] .activity-row { grid-area: 3 / 1; }
-#board[data-contextual-layout="b"] .printer-panel { grid-area: 2 / 2 / span 2; }
+#board[data-contextual-layout="b"] .contextual-host { grid-area: 2 / 2 / span 2; }
 #board[data-contextual-layout="b"] .activity-panel { padding-right: 16px; padding-left: 16px; }
 #board[data-contextual-layout="b"] .activity-panel .pair { gap: 7px; font-size: 31px; }
 #board[data-contextual-layout="b"] .commit-summary .pair { gap: 4px; font-size: 25px; }
@@ -303,3 +322,85 @@
 #board[data-contextual-layout="c"] .printer-material { font-size: 18px; }
 #board[data-contextual-layout="c"] .printer-temperature { font-size: 23px; }
 #board[data-contextual-layout="c"] .printer-swatch { flex-basis: 21px; height: 21px; border-width: 2px; }
+
+.codex-waiting-panel {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 3px solid #f5cb6b;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+}
+.codex-waiting-header {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.codex-waiting-header h2 { font-size: 26px; font-weight: 650; line-height: 1.15; }
+.codex-waiting-count { color: #f5cb6b; font-size: 23px; white-space: nowrap; }
+.codex-waiting-page { margin-left: auto; color: var(--muted); font-size: 18px; white-space: nowrap; }
+.codex-waiting-panel[data-freshness="stale"] .codex-waiting-count::after {
+  content: " · Stale";
+  font-size: 16px;
+}
+.codex-waiting-list {
+  display: grid;
+  grid-auto-rows: 77px;
+  align-content: start;
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.codex-waiting-row {
+  display: grid;
+  grid-template: "project elapsed" auto "title title" minmax(0, auto) / minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 3px 14px;
+  min-width: 0;
+  min-height: 0;
+  border-bottom: 1px solid var(--line);
+}
+.codex-waiting-project {
+  grid-area: project;
+  font-size: 20px;
+  font-weight: 650;
+  color: var(--blue);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codex-waiting-title {
+  grid-area: title;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 23px;
+  font-weight: 620;
+  line-height: 1.12;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.codex-waiting-elapsed { grid-area: elapsed; color: var(--muted); font-size: 20px; white-space: nowrap; }
+
+#board[data-contextual-layout="b"] .codex-waiting-list { grid-auto-rows: 100px; }
+#board[data-contextual-layout="c"] .codex-waiting-panel { padding: 10px 22px 14px; }
+#board[data-contextual-layout="c"] .codex-waiting-header { min-height: 40px; gap: 22px; }
+#board[data-contextual-layout="c"] .codex-waiting-header h2 { font-size: 28px; }
+#board[data-contextual-layout="c"] .codex-waiting-count { font-size: 25px; }
+#board[data-contextual-layout="c"] .codex-waiting-list { grid-auto-rows: 68px; }
+#board[data-contextual-layout="c"] .codex-waiting-row {
+  grid-template: "project title elapsed" minmax(0, 1fr) / minmax(0, 19%) minmax(0, 1fr) 9ch;
+  align-items: center;
+  gap: 22px;
+}
+#board[data-contextual-layout="c"] .codex-waiting-project,
+#board[data-contextual-layout="c"] .codex-waiting-elapsed { font-size: 23px; }
+#board[data-contextual-layout="c"] .codex-waiting-title { font-size: 27px; }
+#board[data-contextual-layout="c"] .codex-waiting-elapsed { text-align: right; }

@@ -3,7 +3,7 @@ import test from "node:test";
 import { barScale, capacitySummary, codexMonitorCounts, costCurrency, isOverview, renderWeatherSymbol, reportedCost }
   from "../src/HomeOps.Api/wwwroot/operations/developer-overview/app.js";
 
-import { printerCalibration, printerForecasts, selectContextualPanel } from "../src/HomeOps.Api/wwwroot/operations/developer-overview/contextual.js";
+import { activeContextualPanels, printerCalibration, printerForecasts } from "../src/HomeOps.Api/wwwroot/operations/developer-overview/contextual.js";
 
 const now = Date.parse("2026-12-03T10:00:00Z");
 
@@ -107,10 +107,12 @@ test("contextual selection respects the profile, known kinds, priority and visib
   const unsupported = { ...panel, priority: 100, kind: "other" };
   const expired = { ...panel, priority: 100, expiresAt: new Date(now).toISOString() };
   const idle = { ...panel, priority: 100, content: { state: "idle" } };
-  const contextualPanels = [panel, error, unsupported, expired, idle];
-  assert.equal(selectContextualPanel({ contextualPanels }, now), null);
-  assert.equal(selectContextualPanel({ contextualLayout: "a", contextualPanels }, now), error);
-  assert.equal(selectContextualPanel({ contextualLayout: "c", contextualPanels }, now + 1000), null);
+  const waiting = { ...panel, kind: "codex-waiting-for-input", content: { count: 1, sessions: [{ title: "Session" }] } };
+  const emptyWaiting = { ...waiting, priority: 100, content: { count: 0, sessions: [] } };
+  const contextualPanels = [panel, error, unsupported, expired, idle, waiting, emptyWaiting];
+  assert.equal(activeContextualPanels({ contextualPanels }, now).size, 0);
+  assert.deepEqual([...activeContextualPanels({ contextualLayout: "a", contextualPanels }, now).values()], [error, waiting]);
+  assert.equal(activeContextualPanels({ contextualLayout: "c", contextualPanels }, now + 1000).size, 0);
 });
 
 test("a fresh slicer-only estimate remains scoped and never becomes a job finish", () => {

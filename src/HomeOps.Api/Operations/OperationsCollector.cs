@@ -19,8 +19,8 @@ internal sealed class OperationsCollector(
 
     internal OperationsSnapshot OverviewSnapshot() => Snapshot(true);
 
-    internal CodexDeveloperSummary DeveloperCodexSummary() =>
-        codexMonitor?.ReadDeveloperSummary(clock.GetUtcNow()) ?? CodexDeveloperSummary.Unknown;
+    internal CodexDeveloperSummary DeveloperCodexSummary(DateTimeOffset now) =>
+        codexMonitor?.ReadDeveloperSummary(now) ?? CodexDeveloperSummary.Unknown;
 
     internal ClaudeCapacitySnapshot? ClaudeCapacitySnapshot()
     {

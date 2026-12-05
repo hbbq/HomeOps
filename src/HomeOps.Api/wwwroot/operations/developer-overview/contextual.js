@@ -1,7 +1,9 @@
 import { el } from "../hybrid/ui.js";
 
 const printerKind = "snapmaker-u1";
+const waitingKind = "codex-waiting-for-input";
 const layoutIds = ["a", "b", "c"];
+const rotationInterval = 10_000;
 const states = new Map([
   ["preparing", "Preparing"], ["printing", "Printing"], ["paused", "Paused"], ["finalizing", "Finalizing"],
   ["completed", "Completed"], ["cancelled", "Cancelled"], ["error", "Error"], ["unknown", "Unknown activity"],
@@ -214,13 +216,12 @@ function createPrinterView(layout) {
   const thermals = el("div", "printer-thermals");
   const warning = el("p", "printer-warning");
   const heading = el("h2", "", "Snapmaker U1");
-  heading.id = "contextual-panel-title";
+  heading.id = "printer-panel-title";
   const panel = el("section", "panel printer-panel",
     el("header", "printer-header", heading, state),
     el("div", "printer-body", el("div", "printer-hero", thumbnail,
       el("div", "printer-job-detail", title, activity, detail, options)), metrics, thermals),
     warning);
-  panel.id = "contextual-panel";
   panel.setAttribute("aria-labelledby", heading.id);
 
   function showThumbnail(visible) {
@@ -232,7 +233,10 @@ function createPrinterView(layout) {
   picture.addEventListener("error", () => showThumbnail(false));
 
   let lastThumbnail = "";
-  return { panel, render(content, stale, forecast, progressReadings) {
+  let previousVisuals;
+  let previousWarning;
+
+  function render(content, stale, forecast, progressReadings) {
     panel.dataset.state = content.state;
     panel.dataset.freshness = stale ? "stale" : "fresh";
     state.textContent = states.get(content.state);
@@ -281,72 +285,205 @@ function createPrinterView(layout) {
       el("div", "printer-tools", [1, 2, 3, 4].map(number =>
         toolCard(tools.find(tool => tool?.number === number), number, stale))),
     );
-  }, renderWarning(content, stale, age) {
+  }
+
+  function renderWarning(content, stale, age) {
     const warnings = Array.isArray(content.warnings) ? content.warnings.map(text).filter(Boolean) : [];
     const ago = !Number.isFinite(age) ? "" : " · Last update " + (age < 60 ? age + " s" : duration(age)) + " ago";
     warning.textContent = [stale ? "Printer data stale" + ago : "", ...warnings].filter(Boolean).join(" · ");
     warning.title = warning.textContent;
+  }
+
+  return { panel, update(item, stale, now) {
+    const { content } = item;
+    const forecast = printerForecasts(content, stale, now);
+    const readings = dual ? layoutCProgress(content, stale, now) : null;
+    const observed = instant(content.observedAt);
+    const age = Number.isFinite(observed) ? Math.max(0, Math.floor((now - observed) / 1000)) : null;
+    const elapsed = duration(content.estimates?.jobElapsed?.value);
+    const visuals = JSON.stringify([stale, forecast, dual ? readings : progress(content),
+      content.state, content.jobName, content.activity, content.actionCode, content.thumbnailUrl,
+      printerCalibration(content), content.layer, content.totalLayers, elapsed, content.bed, content.tools]);
+    if (visuals !== previousVisuals) {
+      render(content, stale, forecast, readings);
+      previousVisuals = visuals;
+    }
+    const warning = JSON.stringify([stale, stale ? age : null, content.warnings]);
+    if (warning !== previousWarning) {
+      renderWarning(content, stale, age);
+      previousWarning = warning;
+    }
   } };
 }
 
-const contextualViews = new Map([[printerKind, {
-  create: createPrinterView,
-  supports: content => states.has(content?.state),
-}]]);
+function createWaitingView(layout) {
+  const slots = { a: 4, b: 7, c: 3 }[layout];
+  const heading = el("h2", "", "Codex · Waiting for input");
+  heading.id = "codex-waiting-title";
+  const count = el("strong", "codex-waiting-count");
+  const pageLabel = el("span", "codex-waiting-page");
+  const list = el("ol", "codex-waiting-list");
+  const panel = el("section", "panel codex-waiting-panel",
+    el("header", "codex-waiting-header", heading, pageLabel, count), list);
+  panel.setAttribute("aria-labelledby", heading.id);
+  const rows = Array.from({ length: slots }, () => {
+    const project = el("span", "codex-waiting-project");
+    const title = el("strong", "codex-waiting-title");
+    const elapsed = el("span", "codex-waiting-elapsed");
+    const row = el("li", "codex-waiting-row", project, title, elapsed);
+    list.append(row);
+    return { row, project, title, elapsed };
+  });
+  let page = 0;
+  let pageStarted;
+  let lastText = "";
 
-export function selectContextualPanel(snapshot, now) {
-  if (!layoutIds.includes(snapshot?.contextualLayout) || !Array.isArray(snapshot?.contextualPanels)) return null;
-  let selected = null;
+  return { panel, update({ content }, stale, now, clock, shown) {
+    const { count: total, sessions } = content;
+    const pages = Math.ceil(sessions.length / slots);
+    if (page >= pages) {
+      page = 0;
+      pageStarted = clock;
+    } else if (pageStarted === undefined) {
+      pageStarted = clock;
+    } else if (shown || clock - pageStarted >= rotationInterval) {
+      page = (page + 1) % pages;
+      pageStarted = clock;
+    }
+
+    const entries = sessions.slice(page * slots, (page + 1) * slots).map(session => {
+      const age = now - instant(session.waitingSince);
+      return [
+        text(session.project) || "Project unavailable",
+        text(session.title) || "Untitled session",
+        age >= 0 ? duration(age / 1000) : "",
+      ];
+    });
+    const visual = JSON.stringify([total, stale, pages, page, entries]);
+    if (visual === lastText) return;
+    lastText = visual;
+    count.textContent = total + " waiting";
+    pageLabel.textContent = pages > 1 ? "Page " + (page + 1) + " / " + pages : "";
+    panel.dataset.freshness = stale ? "stale" : "fresh";
+    rows.forEach(({ row, project, title, elapsed }, index) => {
+      const entry = entries[index];
+      row.hidden = !entry;
+      if (!entry) return;
+      project.title = project.textContent = entry[0];
+      title.title = title.textContent = entry[1];
+      elapsed.textContent = entry[2];
+    });
+  } };
+}
+
+const contextualViews = new Map([
+  [printerKind, { create: createPrinterView, supports: content => states.has(content?.state) }],
+  [waitingKind, { create: createWaitingView, supports: content => Number.isInteger(content?.count) && content.count > 0 &&
+    Array.isArray(content.sessions) && content.sessions.length > 0 && content.sessions.every(Boolean) }],
+]);
+
+export function activeContextualPanels(snapshot, now) {
+  const active = new Map();
+  if (!layoutIds.includes(snapshot?.contextualLayout) || !Array.isArray(snapshot?.contextualPanels)) return active;
   for (const candidate of snapshot.contextualPanels) {
     if (!contextualViews.get(candidate?.kind)?.supports(candidate.content) || !Number.isFinite(candidate.priority) ||
       !["fresh", "stale"].includes(candidate.freshness) || !(instant(candidate.expiresAt) > now)) continue;
-    if (!selected || candidate.priority > selected.priority) selected = candidate;
+    const previous = active.get(candidate.kind);
+    if (!previous || candidate.priority > previous.priority) active.set(candidate.kind, candidate);
   }
-  return selected;
+  return active;
 }
 
 export function mountContextualPanels(board) {
   const activity = board.querySelector(".activity-row");
   const replaced = board.querySelector("#wakatime");
-  let current = null;
-  let last = {};
-  return function update(snapshot, connected, now) {
-    const item = selectContextualPanel(snapshot, now);
-    if (!item) {
-      if (current) {
-        current.panel.remove();
-        replaced.hidden = false;
-        delete board.dataset.contextualLayout;
-        current = null;
-        last = {};
-      }
-      return;
-    }
-    const layout = snapshot.contextualLayout;
-    if (!current || item.kind !== last.item.kind || layout !== last.layout) {
-      current?.panel.remove();
-      current = contextualViews.get(item.kind).create(layout);
-      board.dataset.contextualLayout = layout;
+  const indicator = el("span", "contextual-rotation");
+  indicator.setAttribute("role", "img");
+  const host = el("div", "contextual-host", indicator);
+  const views = new Map();
+  let layout;
+  let currentKind;
+  let rotatesAt = Infinity;
+  let indicatorLabel = "";
+
+  return function update(snapshot, connected, now, clock = performance.now()) {
+    const active = activeContextualPanels(snapshot, now);
+    const nextLayout = active.size ? snapshot.contextualLayout : undefined;
+    if (layout !== nextLayout) {
+      for (const { panel } of views.values()) panel.remove();
+      views.clear();
+      currentKind = undefined;
+      rotatesAt = Infinity;
+      layout = nextLayout;
       replaced.hidden = layout === "a";
-      if (layout === "a") activity.insertBefore(current.panel, replaced);
-      else {
-        current.panel.dataset.contextualExtra = "true";
-        board.append(current.panel);
+      if (!layout) {
+        host.remove();
+        delete board.dataset.contextualLayout;
+      } else {
+        board.dataset.contextualLayout = layout;
+        if (layout === "a") activity.insertBefore(host, replaced);
+        else board.append(host);
       }
     }
+    if (!layout) return;
+
+    for (const [kind, { panel }] of views) {
+      if (active.has(kind)) continue;
+      panel.remove();
+      views.delete(kind);
+    }
+
+    const added = [];
+    for (const [kind, item] of active) {
+      if (views.has(kind)) continue;
+      added.push(item);
+      const view = contextualViews.get(kind).create(layout);
+      view.panel.hidden = true;
+      view.panel.dataset.contextualKind = kind;
+      if (layout !== "a") view.panel.dataset.contextualExtra = "true";
+      host.prepend(view.panel);
+      views.set(kind, view);
+    }
+
+    const order = Array.from(views.keys());
+    const previousIndex = order.indexOf(currentKind);
+    const nextKind = added.length ? added.reduce((best, item) => item.priority > best.priority ? item : best).kind
+      : previousIndex < 0 || clock >= rotatesAt ? order[(previousIndex + 1) % order.length]
+      : currentKind;
+    const shown = nextKind !== currentKind;
+    if (shown) {
+      const previous = views.get(currentKind)?.panel;
+      if (previous) {
+        previous.hidden = true;
+        previous.removeAttribute("id");
+      }
+      currentKind = nextKind;
+    }
+
+    if (order.length === 1) rotatesAt = Infinity;
+    else if (shown || !Number.isFinite(rotatesAt)) rotatesAt = clock + rotationInterval;
+
+    const label = order.length > 1 ? "Panel " + (order.indexOf(currentKind) + 1) + " of " + order.length : "";
+    if (label !== indicatorLabel || shown) {
+      indicatorLabel = label;
+      indicator.hidden = !label;
+      indicator.setAttribute("aria-label", label);
+      indicator.replaceChildren(...(label ? order.map(kind => el("span", kind === currentKind ? "current" : "")) : []));
+    }
+
+    const item = active.get(currentKind);
+    const view = views.get(currentKind);
     const stale = connected === false || item.freshness === "stale" || instant(item.freshUntil) <= now;
-    const observed = instant(item.content.observedAt);
-    const age = Number.isFinite(observed) ? Math.max(0, Math.floor((now - observed) / 1000)) : null;
-    const forecast = printerForecasts(item.content, stale, now);
-    const readings = layout === "c" ? layoutCProgress(item.content, stale, now) : null;
-    const changed = item !== last.item || layout !== last.layout || stale !== last.stale;
-    if (changed || forecast.label !== last.forecast?.label ||
-      forecast.remaining !== last.forecast?.remaining || forecast.finish !== last.forecast?.finish ||
-      forecast.uncertainty !== last.forecast?.uncertainty ||
-      readings?.total?.value !== last.readings?.total?.value || readings?.activity?.value !== last.readings?.activity?.value)
-      current.render(item.content, stale, forecast, readings);
-    if (changed || stale && age !== last.age)
-      current.renderWarning(item.content, stale, age);
-    last = { item, layout, stale, age, forecast, readings };
+    try {
+      view.update(item, stale, now, clock, shown);
+      delete view.panel.dataset.failed;
+    } catch (error) {
+      view.panel.dataset.failed = "true";
+      console.error("Contextual panel failed", currentKind, error);
+    }
+    if (shown) {
+      view.panel.id = "contextual-panel";
+      view.panel.hidden = false;
+    }
   };
 }

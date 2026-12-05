@@ -26,7 +26,13 @@ internal static class DeveloperDisplayProjection
         var local = Use(sources.GetValueOrDefault("gitLocal"));
         var github = Use(sources.GetValueOrDefault("gitHub"));
 
-        var context = contextualLayout is "a" or "b" or "c" ? DeveloperPrinterContext.Project(snapshot) : null;
+        var summary = codexMonitor ?? CodexDeveloperSummary.Unknown;
+        ContextualPanel[]? panels = null;
+        if (contextualLayout is "a" or "b" or "c")
+        {
+            panels = new[] { DeveloperPrinterContext.Project(snapshot), CodexWaitingContext(summary.At(now), now) }
+                .OfType<ContextualPanel>().ToArray();
+        }
         return JsonSerializer.SerializeToUtf8Bytes(new Feed(
             snapshot.ServerTime,
             Status(sources, now, officeTemperaturePointId),
@@ -44,9 +50,15 @@ internal static class DeveloperDisplayProjection
                     ? githubData.Days.Select(day => new ValueDay(day.Date, day.Commits)) : [])
             },
             Costs(Use(sources.GetValueOrDefault("openAiUsage")), DateOnly.FromDateTime(now.UtcDateTime)),
-            context is null ? null : contextualLayout,
-            context is null ? null : [context], codexMonitor ?? CodexDeveloperSummary.Unknown), Json);
+            panels is { Length: > 0 } ? contextualLayout : null,
+            panels is { Length: > 0 } ? panels : null, summary), Json);
     }
+
+    private static ContextualPanel? CodexWaitingContext(CodexDeveloperSummary summary, DateTimeOffset now) =>
+        summary is { FreshUntil: { } expiresAt, InputSessions: > 0, WaitingSessions.Length: > 0 } && now < expiresAt
+            ? new ContextualPanel("codex-waiting-for-input", 75, "fresh", expiresAt, expiresAt,
+                new { count = summary.InputSessions, sessions = summary.WaitingSessions })
+            : null;
 
     private static object Status(IReadOnlyDictionary<string, OperationsSourceSnapshot> sources,
         DateTimeOffset now, int? officePointId)
