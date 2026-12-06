@@ -445,6 +445,22 @@ async function verifyVacuumPanel(inspect, call, baseline) {
       current.contextualLayout === layout && vacuum.mapFreshness === "fresh");
   }
 
+  const geometry = {
+    image: { x: 0, y: 0, width: 520, height: 320 },
+    robot: { x: 189, y: 100 },
+    room: { x: 22, y: 28, width: 201, height: 123 },
+    recentPath: { x: 88, y: 90, width: 103, height: 134 },
+  };
+  const requestsBeforeFocus = mapRequests;
+  change({ map: { ...map, run: 1, geometry } });
+  const focused = await showVacuum("adaptive Roborock canvas paints a cached image", vacuum => vacuum.focused);
+  assert.equal(focused.vacuum.image, null);
+  assert.equal(mapRequests, requestsBeforeFocus, "Geometry on an existing cache key does not reload the image");
+  await screenshot("focused");
+  change({ map: { ...map, run: 1, geometry: { ...geometry, robot: null } } });
+  await showVacuum("Roborock falls back to the full map without a valid robot position", vacuum =>
+    vacuum.image === vacuumMapPath && !vacuum.focused);
+
   change({ state: "returning", map: { ...map, url: refreshedMapPath, fetchedAt: stamp(now), freshUntil: stamp(now + 65_000) } });
   const returned = await showVacuum("Roborock returning and fresh map replacement", vacuum => vacuum.image === refreshedMapPath);
   assert.equal(returned.vacuum.state, "Returning to dock");
@@ -555,6 +571,7 @@ function readLayout(receiver) {
   const rows = Array.from(panel?.querySelectorAll(".codex-waiting-row") ?? []).filter(shown);
   const map = panel?.querySelector(".vacuum-map");
   const image = map?.querySelector(".vacuum-map-image");
+  const viewport = map?.querySelector(".vacuum-map-viewport");
   const placeholder = map?.querySelector(".vacuum-map-frame span");
   const error = panel?.querySelector(".vacuum-error");
   const vacuumFields = Array.from(panel?.querySelectorAll(".vacuum-header > *, .vacuum-map, .vacuum-map-caption, .vacuum-metric > *, .vacuum-error") ?? [])
@@ -580,10 +597,13 @@ function readLayout(receiver) {
       image: shown(image) ? image.getAttribute("src") : null,
       imageSize: shown(image) ? [image.naturalWidth, image.naturalHeight] : null,
       imageFit: shown(image) ? style(image).objectFit : null,
+      focused: shown(viewport) && viewport.width > 300 && viewport.height > 100 &&
+        viewport.getContext("2d").getImageData(0, 0, viewport.width, viewport.height).data.some((value, i) => i % 4 === 3 && value > 0),
       overflow: vacuumFields.filter(node => !contains(rect(panel), rect(node)) ||
         node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight + 1)
         .map(node => [node.tagName, node.className, node.clientWidth, node.scrollWidth, node.clientHeight, node.scrollHeight])
-        .concat(shown(image) && !contains(rect(map.querySelector(".vacuum-map-frame")), rect(image)) ? [["Map image"]] : []),
+        .concat([image, viewport].filter(node => shown(node) &&
+          !contains(rect(map.querySelector(".vacuum-map-frame")), rect(node))).map(node => [node.className])),
     } : null,
     rows: rows.map((row, index) => {
       const title = row.querySelector(".codex-waiting-title");

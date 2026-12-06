@@ -247,10 +247,14 @@ public sealed class PhysicalDisplayDeliveryTests
         var png = Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGNYsOEAEDFAKAA5TghBrEKkFgAAAABJRU5ErkJggg==");
         Assert.False(fixture.VacuumMaps.Store([1, 2, 3], 1, now, TimeSpan.FromMinutes(3)));
-        Assert.True(fixture.VacuumMaps.Store(png, 1, now, TimeSpan.FromMinutes(3)));
+        var geometry = new RoborockMapGeometry(new(0, 0, 128, 128), new(64, 64), null, null, null);
+        Assert.True(fixture.VacuumMaps.Store(png, 1, now, TimeSpan.FromMinutes(3), geometry));
         var map = Assert.IsType<RoborockMap>(fixture.VacuumMaps.Describe(1));
         Assert.Equal(now.AddMinutes(3), map.FreshUntil);
         Assert.Equal(now, fixture.VacuumMaps.Describe(2)!.FreshUntil);
+        Assert.Equal(1, map.Run);
+        Assert.Equal(geometry, map.Geometry);
+        Assert.Null(fixture.VacuumMaps.Describe(2)!.Geometry);
 
         var response = await fixture.Request(map.Url);
         Assert.Equal(200, response.Response.StatusCode);

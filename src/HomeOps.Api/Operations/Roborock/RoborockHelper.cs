@@ -130,4 +130,4 @@ internal sealed class RoborockHelper(string pythonPath, string helperPath) : IAs
 
 internal sealed record RoborockHelperReply(
     RoborockStatus? Status = null, string? Reference = null, string? MapPng = null,
-    string? Error = null, int? RetryAfterSeconds = null);
+    string? Error = null, int? RetryAfterSeconds = null, RoborockMapGeometry? MapGeometry = null);

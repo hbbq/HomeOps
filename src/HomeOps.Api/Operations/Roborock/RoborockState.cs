@@ -21,7 +21,16 @@ internal sealed record RoborockTelemetry(
     DateTimeOffset ObservedAt,
     RoborockMap? Map = null);
 
-internal sealed record RoborockMap(string Url, DateTimeOffset FetchedAt, DateTimeOffset FreshUntil);
+internal sealed record RoborockMap(
+    string Url, DateTimeOffset FetchedAt, DateTimeOffset FreshUntil,
+    long Run = 0, RoborockMapGeometry? Geometry = null);
+
+internal sealed record RoborockMapGeometry(
+    RoborockMapRectangle Image, RoborockMapPoint Robot, int? RoomId,
+    RoborockMapRectangle? Room, RoborockMapRectangle? RecentPath);
+
+internal sealed record RoborockMapRectangle(double X, double Y, double Width, double Height);
+internal sealed record RoborockMapPoint(double X, double Y);
 
 internal sealed class RoborockState
 {
@@ -31,6 +40,7 @@ internal sealed class RoborockState
     private string? lastRunState;
     private int? lastInCleaningCode;
     private (int Seconds, double AreaM2)? runCounters;
+    private bool standaloneReturn;
 
     internal long RunGeneration { get; private set; }
 
@@ -49,6 +59,12 @@ internal sealed class RoborockState
 
         var hasRunEvidence = !runEnded
             && (status.InCleaningCode is 1 or 2 or 3 || lastRunObservationAt is not null);
+        var returningWithoutCleaning = state == "returning" && !hasRunEvidence;
+        // A manual return needs its own map generation even when there are no cleaning counters.
+        if (returningWithoutCleaning && !standaloneReturn)
+            RunGeneration++;
+        standaloneReturn = returningWithoutCleaning;
+
         if (state == "paused" && !hasRunEvidence)
         {
             state = "idle";

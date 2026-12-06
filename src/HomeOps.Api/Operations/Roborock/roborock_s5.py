@@ -25,6 +25,8 @@ MAX_MAP_DOWNLOAD = 2 * 1024 * 1024
 MAX_MAP_PAYLOAD = 4 * 1024 * 1024
 MAX_PNG = 512 * 1024
 MAX_PNG_SIDE = 1024
+MAP_SCALE = 2
+MAP_PADDING = 8
 
 
 class OperationError(Exception):
@@ -249,6 +251,8 @@ def unpack_map(compressed):
     offset, = struct.unpack_from("<H", data, 2)
     if not 20 <= offset <= len(data):
         raise ValueError
+    image = None
+    robot = None
     while offset < len(data):
         kind, header_length, payload_length = struct.unpack_from("<HHI", data, offset)
         end = offset + header_length + payload_length
@@ -257,11 +261,67 @@ def unpack_map(compressed):
         if kind == 2:
             if header_length < 24:
                 raise ValueError
-            height, width = struct.unpack_from("<II", data, offset + header_length - 8)
+            top, left, height, width = struct.unpack_from("<IIII", data, offset + header_length - 16)
             if not (1 <= width <= 1024 and 1 <= height <= 1024 and width * height <= payload_length):
                 raise ValueError
+            image = top, left, height, width
+        if kind == 8:
+            robot = offset, offset + header_length, payload_length
         offset = end
+    if robot and image:
+        start, payload, length = robot
+        top, left, height, width = image
+        # An out-of-map position can also break the parser's room lookup. Keep the floor image.
+        if length != 8 and length < 12:
+            return data[:start] + data[payload + length:]
+        x, y = struct.unpack_from("<II", data, payload)
+        if not (left <= round(x / 50) < left + width and top <= round(y / 50) < top + height):
+            return data[:start] + data[payload + length:]
     return data
+
+
+def viewport_geometry(parsed, bounds, size):
+    dimensions = parsed.image.dimensions
+    robot = parsed.vacuum_position
+    if robot is None:
+        return None
+
+    point = robot.to_img(dimensions)
+    if not (bounds[0] - MAP_PADDING <= point.x < bounds[2] + MAP_PADDING
+            and bounds[1] - MAP_PADDING <= point.y < bounds[3] + MAP_PADDING):
+        return None
+
+    # Uncropped, y-down map coordinates. They stay aligned when the raster grows or is resized.
+    def world(position):
+        return {"x": position.x * MAP_SCALE / 50, "y": -position.y * MAP_SCALE / 50}
+
+    def rectangle(points, padding=0):
+        x0 = min(p["x"] for p in points) - padding
+        y0 = min(p["y"] for p in points) - padding
+        return {"x": x0, "y": y0, "width": max(p["x"] for p in points) + padding - x0,
+                "height": max(p["y"] for p in points) + padding - y0}
+
+    from vacuum_map_parser_base.map_data import Point
+
+    room = parsed.rooms.get(parsed.vacuum_room) if parsed.rooms else None
+    room_bounds = rectangle([world(Point(room.x0, room.y0)), world(Point(room.x1, room.y1))], 2) if room else None
+    recent = []
+    path = parsed.path.path if parsed.path else []
+    if path and path[-1]:
+        # The path may lag behind the position at a doorway. Only use its local end for framing.
+        for sample in reversed(path[-1][-80:]):
+            if (sample.x - robot.x) ** 2 + (sample.y - robot.y) ** 2 > 3000 ** 2:
+                break
+            recent.append(world(sample))
+    return {
+        "image": {"x": dimensions.left * MAP_SCALE + bounds[0] - MAP_PADDING,
+                  "y": -(dimensions.top + dimensions.height - 1) * MAP_SCALE + bounds[1] - MAP_PADDING,
+                  "width": size[0], "height": size[1]},
+        "robot": world(robot),
+        "roomId": parsed.vacuum_room if room else None,
+        "room": room_bounds,
+        "recentPath": rectangle(recent, 2) if recent else None,
+    }
 
 
 def render_map(compressed):
@@ -269,13 +329,13 @@ def render_map(compressed):
     from vacuum_map_parser_base.config.color import ColorsPalette, SupportedColor
     from vacuum_map_parser_base.config.drawable import Drawable
     from vacuum_map_parser_base.config.image_config import ImageConfig
-    from vacuum_map_parser_base.config.size import Sizes
+    from vacuum_map_parser_base.config.size import Size, Sizes
     from vacuum_map_parser_roborock.map_data_parser import RoborockMapDataParser
 
     palette = ColorsPalette({SupportedColor.MAP_OUTSIDE: (0, 0, 0, 0)})
     layers = [Drawable.PATH, Drawable.CHARGER, Drawable.CLEANED_AREA, Drawable.NO_GO_AREAS,
               Drawable.NO_MOPPING_AREAS, Drawable.VIRTUAL_WALLS, Drawable.ZONES]
-    parser = RoborockMapDataParser(palette, Sizes(), layers, ImageConfig(scale=2), [])
+    parser = RoborockMapDataParser(palette, Sizes({Size.PATH_WIDTH: 2}), layers, ImageConfig(scale=MAP_SCALE), [])
     try:
         parsed = parser.parse(unpack_map(compressed))
         if parsed.image is None or parsed.image.is_empty:
@@ -294,7 +354,8 @@ def render_map(compressed):
         bounds = image.getchannel("A").getbbox()
         if bounds is None:
             raise ValueError
-        image = ImageOps.expand(image.crop(bounds), border=8, fill=(0, 0, 0, 0))
+        image = ImageOps.expand(image.crop(bounds), border=MAP_PADDING, fill=(0, 0, 0, 0))
+        geometry = viewport_geometry(parsed, bounds, image.size)
         image.thumbnail((MAX_PNG_SIDE, MAX_PNG_SIDE), Image.Resampling.LANCZOS)
         output = io.BytesIO()
         image.save(output, format="PNG", optimize=True)
@@ -306,7 +367,7 @@ def render_map(compressed):
             image.save(output, format="PNG", optimize=True)
         if output.tell() > MAX_PNG:
             raise ValueError
-        return base64.b64encode(output.getvalue()).decode("ascii")
+        return {"mapPng": base64.b64encode(output.getvalue()).decode("ascii"), "mapGeometry": geometry}
     except Exception:
         raise OperationError("map_decode_failed") from None
 
@@ -323,7 +384,7 @@ class Worker:
             reference = request["reference"]
             if not valid_reference(reference):
                 raise OperationError("invalid_request")
-            return {"mapPng": render_map(download_map(reference))}
+            return render_map(download_map(reference))
 
         if operation not in ("status", "mapReference") or request.keys() - {"operation", "reference"}:
             raise OperationError("invalid_request")

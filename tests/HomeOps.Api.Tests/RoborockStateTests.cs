@@ -113,7 +113,7 @@ public sealed class RoborockStateTests
     }
 
     [Fact]
-    public void ReturningWithoutRunEvidenceDoesNotExposePreviousCounters()
+    public void ReturningWithoutRunEvidenceStartsAMapGenerationWithoutPreviousCounters()
     {
         var state = new RoborockState();
 
@@ -122,7 +122,13 @@ public sealed class RoborockStateTests
         Assert.Equal("returning", returning.State);
         Assert.Null(returning.CleaningSeconds);
         Assert.Null(returning.CleanedAreaM2);
-        Assert.Equal(0, state.RunGeneration);
+        Assert.Equal(1, state.RunGeneration);
+        state.Observe(Status(15, 427, 5.33, 0), Start.AddSeconds(15));
+        Assert.Equal(1, state.RunGeneration);
+
+        state.Observe(Status(8, 427, 5.33, 0), Start.AddSeconds(30));
+        state.Observe(Status(6, 427, 5.33, 0), Start.AddSeconds(45));
+        Assert.Equal(2, state.RunGeneration);
     }
 
     [Fact]
@@ -133,12 +139,14 @@ public sealed class RoborockStateTests
         state.Observe(Status(99, 394, 7.62, 1), Start.AddMinutes(1));
 
         var returning = state.Observe(Status(6, 0, 0, 0), Start.AddMinutes(3));
+        var returnGeneration = state.RunGeneration;
         var newRun = state.Observe(Status(5, 13, 0.1725, 1), Start.AddMinutes(3).AddSeconds(5));
 
         Assert.Null(returning.CleaningSeconds);
         Assert.Equal(13, newRun.CleaningSeconds);
         Assert.Equal(0.1725, newRun.CleanedAreaM2);
-        Assert.Equal(2, state.RunGeneration);
+        Assert.Equal(2, returnGeneration);
+        Assert.Equal(3, state.RunGeneration);
     }
 
     [Fact]

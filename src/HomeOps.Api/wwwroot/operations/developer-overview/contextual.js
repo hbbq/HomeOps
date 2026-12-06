@@ -1,4 +1,5 @@
 import { el } from "../hybrid/ui.js";
+import { createVacuumViewport } from "./vacuum-viewport.js";
 
 const printerKind = "snapmaker-u1";
 const waitingKind = "codex-waiting-for-input";
@@ -387,13 +388,15 @@ function ageLabel(observedAt, now) {
   return (seconds < 60 ? seconds + " s" : duration(seconds)) + " ago";
 }
 
-function createVacuumMap() {
+function createVacuumMap(viewportState) {
   const placeholder = el("span", "", "Map unavailable");
   const frame = el("div", "vacuum-map-frame", placeholder);
   const caption = el("figcaption", "vacuum-map-caption");
   const figure = el("figure", "vacuum-map", frame, caption);
+  const viewport = createVacuumViewport(viewportState);
   let latest;
   let displayed;
+  let picture;
   let request;
   let now;
 
@@ -411,7 +414,14 @@ function createVacuumMap() {
 
   function clearImage() {
     displayed = undefined;
+    picture = undefined;
     frame.replaceChildren(placeholder);
+  }
+
+  function renderImage() {
+    if (!picture) return;
+    const image = viewport.update(picture, displayed, frame) ? viewport.canvas : picture;
+    if (frame.firstChild !== image) frame.replaceChildren(image);
   }
 
   return { figure, update(map, timestamp) {
@@ -420,39 +430,41 @@ function createVacuumMap() {
     const fetchedAt = instant(map?.fetchedAt);
     const freshUntil = instant(map?.freshUntil);
     const reading = vacuumMapPattern.test(url) && Number.isFinite(fetchedAt) && freshUntil >= fetchedAt
-      ? { url, fetchedAt, freshUntil } : null;
+      ? { url, fetchedAt, freshUntil, run: map.run, geometry: map.geometry } : null;
 
     if (reading?.url !== latest?.url) {
       request = undefined;
       if (!reading) {
         clearImage();
       } else {
-        const picture = el("img", "vacuum-map-image");
-        picture.alt = "Roborock S5 cleaning map";
-        request = picture;
-        picture.addEventListener("load", () => {
-          if (request !== picture) return;
+        const next = el("img", "vacuum-map-image");
+        next.alt = "Roborock S5 cleaning map";
+        request = next;
+        next.addEventListener("load", () => {
+          if (request !== next) return;
           request = undefined;
           displayed = latest;
-          frame.replaceChildren(picture);
+          picture = next;
+          renderImage();
           renderStatus();
         });
-        picture.addEventListener("error", () => {
-          if (request !== picture) return;
+        next.addEventListener("error", () => {
+          if (request !== next) return;
           request = undefined;
           clearImage();
           renderStatus();
         });
-        picture.src = reading.url;
+        next.src = reading.url;
       }
     }
     latest = reading;
     if (displayed && reading?.url === displayed.url) displayed = reading;
+    renderImage();
     renderStatus();
   } };
 }
 
-function createVacuumView() {
+function createVacuumView(_layout, viewportState) {
   const heading = el("h2", "", "Roborock S5");
   heading.id = "vacuum-panel-title";
   const state = el("strong", "vacuum-state");
@@ -464,7 +476,7 @@ function createVacuumView() {
     return value;
   });
   const error = el("p", "vacuum-error");
-  const map = createVacuumMap();
+  const map = createVacuumMap(viewportState);
   const panel = el("section", "panel vacuum-panel",
     el("header", "vacuum-header", heading, state, observation),
     el("div", "vacuum-body", map.figure, el("div", "vacuum-readings", metrics, error)));
@@ -523,6 +535,7 @@ export function mountContextualPanels(board) {
   indicator.setAttribute("role", "img");
   const host = el("div", "contextual-host", indicator);
   const views = new Map();
+  const vacuumViewportState = {};
   let layout;
   let currentKind;
   let rotatesAt = Infinity;
@@ -559,7 +572,7 @@ export function mountContextualPanels(board) {
     for (const [kind, item] of active) {
       if (views.has(kind)) continue;
       added.push(item);
-      const view = contextualViews.get(kind).create(layout);
+      const view = contextualViews.get(kind).create(layout, vacuumViewportState);
       view.panel.hidden = true;
       view.panel.dataset.contextualKind = kind;
       if (layout !== "a") view.panel.dataset.contextualExtra = "true";

@@ -86,7 +86,7 @@ internal sealed class PhysicalDisplayProfile
         if (this == DeveloperOverview)
         {
             AddAssets(assets, files, OverviewDirectory, DeveloperSharedAssets);
-            AddAssets(assets, files, DeveloperBoardPath + "/", ["app.js", "styles.css", "contextual.js", "contextual.css"]);
+            AddAssets(assets, files, DeveloperBoardPath + "/", ["app.js", "styles.css", "contextual.js", "contextual.css", "vacuum-viewport.js"]);
             assets.Add(BoardPath, Html(ReplaceMarker(files, DeveloperPagePath, "<!-- physical display hooks -->", ReceiverHooks)));
             return assets;
         }

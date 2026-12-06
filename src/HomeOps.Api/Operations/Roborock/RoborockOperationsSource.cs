@@ -10,7 +10,7 @@ internal sealed class RoborockOperationsSource(
 {
     internal const string SourceKey = "roborockS5";
     private const int MaxStatusReply = 4 * 1024;
-    private const int MaxMapReply = BoundedPng.MaxBytes * 4 / 3 + 1024;
+    private const int MaxMapReply = BoundedPng.MaxBytes * 4 / 3 + 2048;
     private static readonly string HelperPath = Path.Combine(AppContext.BaseDirectory, "Operations", "Roborock", "roborock_s5.py");
     private readonly RoborockOptions _options = options.Value.RoborockS5;
     private readonly RoborockState _state = new();
@@ -28,7 +28,8 @@ internal sealed class RoborockOperationsSource(
     public int IntervalSeconds => _lanFailures > 0
         ? Math.Min(60, ActiveInterval * (1 << Math.Min(_lanFailures, 4)))
         : _active ? ActiveInterval : Math.Clamp(_options.IdleIntervalSeconds, ActiveInterval, 60);
-    private TimeSpan MapInterval => TimeSpan.FromSeconds(Math.Clamp(_options.MapIntervalSeconds, 60, 120));
+    private TimeSpan MapInterval => TimeSpan.FromSeconds(Math.Clamp(_options.MapIntervalSeconds, 15, 120));
+    private TimeSpan MapFreshFor => TimeSpan.FromSeconds(Math.Max(60, MapInterval.TotalSeconds * 2));
 
     public async Task<OperationsReading> ReadAsync(CancellationToken cancellationToken)
     {
@@ -58,14 +59,18 @@ internal sealed class RoborockOperationsSource(
         var observedAt = clock.GetUtcNow();
         var telemetry = _state.Observe(status, observedAt);
         _active = telemetry.State is "cleaning" or "returning" or "paused" or "error";
+        var refreshMap = telemetry.State is "cleaning" or "returning";
         var run = _state.RunGeneration;
 
-        if (_options.MapEnabled && telemetry.State == "cleaning" &&
+        if (_options.MapEnabled && refreshMap &&
             (_mapFetch is null || _mapFetch.IsCompleted) && observedAt >= _mapDue)
+        {
+            _mapDue = observedAt + MapInterval;
             await QueueMapAsync(run, cancellationToken);
+        }
 
         if (_options.MapEnabled)
-            telemetry = telemetry with { Map = maps.Describe(telemetry.CleaningSeconds.HasValue ? run : 0) };
+            telemetry = telemetry with { Map = maps.Describe(refreshMap || telemetry.CleaningSeconds.HasValue ? run : 0) };
         return new(telemetry, observedAt, telemetry.State, SucceededAt: observedAt);
     }
 
@@ -99,13 +104,12 @@ internal sealed class RoborockOperationsSource(
             var reply = await _cloud!.ExchangeAsync("map", reference, MaxMapReply, timeout.Token);
             var now = clock.GetUtcNow();
             if (reply.MapPng is null ||
-                !maps.Store(Convert.FromBase64String(reply.MapPng), run, now, MapInterval * 2))
+                !maps.Store(Convert.FromBase64String(reply.MapPng), run, now, MapFreshFor, reply.MapGeometry))
             {
                 ScheduleMapRetry(reply, "image-unavailable");
                 return;
             }
             _mapFailures = 0;
-            _mapDue = now + MapInterval;
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -125,7 +129,8 @@ internal sealed class RoborockOperationsSource(
             _ => fallback
         };
         _mapFailures = Math.Min(5, _mapFailures + 1);
-        var backoff = MapInterval.TotalSeconds * (1 << _mapFailures);
+        var retryBase = fallback == "reference-unavailable" ? MapInterval.TotalSeconds : Math.Max(60, MapInterval.TotalSeconds);
+        var backoff = retryBase * (1 << _mapFailures);
         if (reason == "authentication-required")
             backoff = Math.Max(backoff, 900);
         if (reason == "throttled")
