@@ -404,3 +404,97 @@
 #board[data-contextual-layout="c"] .codex-waiting-elapsed { font-size: 23px; }
 #board[data-contextual-layout="c"] .codex-waiting-title { font-size: 27px; }
 #board[data-contextual-layout="c"] .codex-waiting-elapsed { text-align: right; }
+
+.vacuum-panel {
+  --vacuum-accent: var(--teal);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 3px solid var(--vacuum-accent);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+}
+.vacuum-panel[data-state="returning"] { --vacuum-accent: var(--blue); }
+.vacuum-panel[data-state="paused"], .vacuum-panel[data-freshness="stale"] { --vacuum-accent: var(--warn); }
+.vacuum-panel[data-state="error"] { --vacuum-accent: var(--error); }
+.vacuum-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 14px;
+  row-gap: 4px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.vacuum-header h2 { font-size: 28px; font-weight: 650; line-height: 1.25; }
+.vacuum-state { color: var(--vacuum-accent); font-size: 23px; font-weight: 650; }
+.vacuum-observation { color: var(--muted); font-size: 17px; }
+.vacuum-observation:empty { display: none; }
+.vacuum-panel[data-freshness="stale"] .vacuum-observation { color: var(--warn); }
+.vacuum-body, .vacuum-map, .vacuum-map-frame, .vacuum-readings {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+}
+.vacuum-body { grid-template-rows: minmax(0, 1fr) auto; gap: 12px; }
+.vacuum-map { grid-template-rows: minmax(0, 1fr) auto; gap: 5px; }
+.vacuum-map-frame {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--plot);
+  color: var(--muted);
+  font-size: 20px;
+}
+.vacuum-map-image { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.vacuum-map-caption { color: var(--muted); font-size: 17px; }
+.vacuum-map[data-freshness="stale"] .vacuum-map-caption { color: var(--warn); }
+.vacuum-readings { align-content: center; gap: 10px; }
+.vacuum-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+}
+.vacuum-metric { min-width: 0; padding: 6px 0; border-top: 1px solid var(--line); }
+.vacuum-metric dt { color: var(--muted); font-size: 17px; font-weight: 610; }
+.vacuum-metric-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 2px 0 0;
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.vacuum-metric-value[data-available="false"] { color: var(--muted); font-size: 18px; }
+.vacuum-error {
+  color: var(--error);
+  font-size: 18px;
+  font-weight: 610;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#board[data-contextual-layout="b"] .vacuum-body { gap: 18px; }
+#board[data-contextual-layout="b"] .vacuum-metric-value { font-size: 32px; }
+#board[data-contextual-layout="b"] .vacuum-metric-value[data-available="false"] { font-size: 21px; }
+#board[data-contextual-layout="c"] .vacuum-panel { padding: 10px 22px 14px; gap: 10px; }
+#board[data-contextual-layout="c"] .vacuum-header { column-gap: 18px; }
+#board[data-contextual-layout="c"] .vacuum-state { font-size: 26px; }
+#board[data-contextual-layout="c"] .vacuum-observation { margin-left: auto; font-size: 20px; }
+#board[data-contextual-layout="c"] .vacuum-body {
+  grid-template: minmax(0, 1fr) / minmax(0, 2fr) minmax(0, 3fr);
+  gap: 24px;
+}
+#board[data-contextual-layout="c"] .vacuum-map-caption { font-size: 20px; }
+#board[data-contextual-layout="c"] .vacuum-map-frame { font-size: 26px; }
+#board[data-contextual-layout="c"] .vacuum-readings { gap: 16px; }
+#board[data-contextual-layout="c"] .vacuum-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+#board[data-contextual-layout="c"] .vacuum-metric { padding: 13px 10px 14px 0; border-bottom: 1px solid var(--line); }
+#board[data-contextual-layout="c"] .vacuum-metric dt { font-size: 22px; }
+#board[data-contextual-layout="c"] .vacuum-metric-value { font-size: 38px; }
+#board[data-contextual-layout="c"] .vacuum-metric-value[data-available="false"] { font-size: 24px; }
+#board[data-contextual-layout="c"] .vacuum-error { font-size: 23px; }

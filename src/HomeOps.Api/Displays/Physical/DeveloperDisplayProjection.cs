@@ -30,7 +30,11 @@ internal static class DeveloperDisplayProjection
         ContextualPanel[]? panels = null;
         if (contextualLayout is "a" or "b" or "c")
         {
-            panels = new[] { DeveloperPrinterContext.Project(snapshot), CodexWaitingContext(summary.At(now), now) }
+            panels = new[]
+                {
+                    DeveloperPrinterContext.Project(snapshot), CodexWaitingContext(summary.At(now), now),
+                    DeveloperVacuumContext.Project(snapshot)
+                }
                 .OfType<ContextualPanel>().ToArray();
         }
         return JsonSerializer.SerializeToUtf8Bytes(new Feed(

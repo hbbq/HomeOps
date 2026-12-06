@@ -72,6 +72,37 @@ public sealed class ContextualDisplayTests
     }
 
     [Theory]
+    [InlineData("cleaning", 50)]
+    [InlineData("returning", 50)]
+    [InlineData("paused", 50)]
+    [InlineData("error", 100)]
+    public void VacuumPanelProjectsOnlyItsDisplayDataWithABoundedLease(string state, int priority)
+    {
+        var vacuum = new RoborockTelemetry(state, 92, 394, 7.62, "Standard", null, null, Start);
+        using var display = JsonDocument.Parse(Project(Printer(), Start, vacuum: vacuum));
+        var panels = display.RootElement.GetProperty("contextualPanels");
+        Assert.Equal("snapmaker-u1", panels[0].GetProperty("kind").GetString());
+        var panel = panels[1];
+        Assert.Equal("roborock-s5", panel.GetProperty("kind").GetString());
+        Assert.Equal(priority, panel.GetProperty("priority").GetInt32());
+        Assert.Equal(Start.AddSeconds(35), panel.GetProperty("expiresAt").GetDateTimeOffset());
+        var content = panel.GetProperty("content");
+        Assert.Equal(state, content.GetProperty("state").GetString());
+        Assert.Equal(92, content.GetProperty("batteryPercent").GetInt32());
+        Assert.Equal(7.62, content.GetProperty("cleanedAreaM2").GetDouble());
+        Assert.Equal(JsonValueKind.Null, content.GetProperty("map").ValueKind);
+        Assert.False(content.TryGetProperty("progress", out _));
+        Assert.False(content.TryGetProperty("eta", out _));
+
+        using var stale = JsonDocument.Parse(Project(Printer(), Start.AddSeconds(22), vacuum: vacuum));
+        Assert.Equal("stale", stale.RootElement.GetProperty("contextualPanels")[1].GetProperty("freshness").GetString());
+        using var expired = JsonDocument.Parse(Project(Printer(), Start.AddSeconds(35), vacuum: vacuum));
+        Assert.Equal(1, expired.RootElement.GetProperty("contextualPanels").GetArrayLength());
+        using var docked = JsonDocument.Parse(Project(Printer(), Start, vacuum: vacuum with { State = "charging" }));
+        Assert.Equal(1, docked.RootElement.GetProperty("contextualPanels").GetArrayLength());
+    }
+
+    [Theory]
     [InlineData("completed", 90)]
     [InlineData("cancelled", 90)]
     [InlineData("error", 180)]
@@ -93,13 +124,16 @@ public sealed class ContextualDisplayTests
             1, 100, [], new(50, 60), [], null, new()) { ConsecutiveActiveObservations = 2 };
 
     private static byte[] Project(U1Telemetry printer, DateTimeOffset now, string? layout = "b", bool online = true,
-        CodexDeveloperSummary? codex = null)
+        CodexDeveloperSummary? codex = null, RoborockTelemetry? vacuum = null)
     {
         var sources = new Dictionary<string, OperationsSourceSnapshot>
         {
             [U1OperationsSource.SourceKey] = new(online ? "ready" : "offline", online ? "online" : "offline",
                 "fresh", now, printer.ObservedAt, printer.ObservedAt, printer.ObservedAt, printer)
         };
+        if (vacuum is not null)
+            sources[RoborockOperationsSource.SourceKey] = new("ready", "online", "fresh",
+                now, vacuum.ObservedAt, vacuum.ObservedAt, vacuum.ObservedAt, vacuum);
         return DeveloperDisplayProjection.ProjectOverview(new(now, sources, []), contextualLayout: layout, codexMonitor: codex);
     }
 }

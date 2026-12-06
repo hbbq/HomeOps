@@ -217,6 +217,7 @@ public sealed class PhysicalDisplayDeliveryTests
 
     [Theory]
     [InlineData("/api/operations/snapmaker-u1/thumbnail/0123456789abcdef0123456789abcdef")]
+    [InlineData("/api/operations/roborock-s5/map/0123456789abcdef0123456789abcdef")]
     [InlineData("/operations/developer-overview")]
     [InlineData("/operations/developer-overview/index.html")]
     [InlineData("/operations/developer-overview/app.js")]
@@ -236,6 +237,32 @@ public sealed class PhysicalDisplayDeliveryTests
         context.Request.Headers.Clear();
         context.Request.Host = new("display.lan:54110");
         Assert.False(OverviewEndpoints.OverviewRequestAllowed(context));
+    }
+
+    [Fact]
+    public async Task VacuumMapIsBoundedToTheExactDeveloperReceiverRoute()
+    {
+        var fixture = new Fixture("developer-overview", "b");
+        var now = fixture.Clock.GetUtcNow();
+        var png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGNYsOEAEDFAKAA5TghBrEKkFgAAAABJRU5ErkJggg==");
+        Assert.False(fixture.VacuumMaps.Store([1, 2, 3], 1, now, TimeSpan.FromMinutes(3)));
+        Assert.True(fixture.VacuumMaps.Store(png, 1, now, TimeSpan.FromMinutes(3)));
+        var map = Assert.IsType<RoborockMap>(fixture.VacuumMaps.Describe(1));
+        Assert.Equal(now.AddMinutes(3), map.FreshUntil);
+        Assert.Equal(now, fixture.VacuumMaps.Describe(2)!.FreshUntil);
+
+        var response = await fixture.Request(map.Url);
+        Assert.Equal(200, response.Response.StatusCode);
+        Assert.Equal("image/png", response.Response.ContentType);
+        Assert.Equal("no-store", response.Response.Headers.CacheControl.ToString());
+        Assert.Equal(png, ((MemoryStream)response.Response.Body).ToArray());
+        Assert.Equal(403, (await fixture.Request(map.Url, forwarded: true)).Response.StatusCode);
+        Assert.Equal(403, (await fixture.Request(map.Url, peer: ListenAddress)).Response.StatusCode);
+        Assert.Equal(405, (await fixture.Request(map.Url, method: "POST")).Response.StatusCode);
+        Assert.Equal(404, (await fixture.Request(map.Url + "?retry=1")).Response.StatusCode);
+        Assert.Equal(404, (await new Fixture("developer-overview").Request(map.Url)).Response.StatusCode);
+        Assert.Equal(404, (await new Fixture("overview-c2", "b").Request(map.Url)).Response.StatusCode);
     }
 
     [Theory]
@@ -418,16 +445,19 @@ public sealed class PhysicalDisplayDeliveryTests
         {
             Health = new(Clock);
             Thumbnails = new(Clock);
+            VacuumMaps = new();
             var profile = PhysicalDisplayProfile.Find(profileId)!;
             using var provider = new PhysicalFileProvider(WebRoot());
             var collector = new OperationsCollector([], Clock, NullLogger<OperationsCollector>.Instance);
             _requests = new(new(ListenAddress, 54119, ReceiverAddress), profile, profile.LoadAssets(provider),
-                collector, Health, NullLogger.Instance, contextualLayout: layout, thumbnailCache: Thumbnails);
+                collector, Health, NullLogger.Instance, contextualLayout: layout, thumbnailCache: Thumbnails,
+                vacuumMaps: VacuumMaps);
         }
 
         internal Clock Clock { get; } = new();
         internal DisplayDeliveryHealth Health { get; }
         internal U1ThumbnailCache Thumbnails { get; }
+        internal RoborockMapCache VacuumMaps { get; }
 
         internal Task<HttpContext> Report(string body, string origin = Origin, string contentType = "application/json") =>
             Request("/render-heartbeat", method: "POST", body: body, origin: origin, contentType: contentType);

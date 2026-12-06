@@ -2,6 +2,7 @@ import { el } from "../hybrid/ui.js";
 
 const printerKind = "snapmaker-u1";
 const waitingKind = "codex-waiting-for-input";
+const vacuumKind = "roborock-s5";
 const layoutIds = ["a", "b", "c"];
 const rotationInterval = 10_000;
 const states = new Map([
@@ -9,11 +10,15 @@ const states = new Map([
   ["completed", "Completed"], ["cancelled", "Cancelled"], ["error", "Error"], ["unknown", "Unknown activity"],
 ]);
 const toolStates = new Map([["active", "Active"], ["parked", "Parked"], ["switching", "Switching"]]);
+const vacuumStates = new Map([["cleaning", "Cleaning"], ["returning", "Returning to dock"],
+  ["paused", "Paused"], ["error", "Error"]]);
 const preparationProgressLabels = new Map([["Bed soak", "Bed soaking"], ["Mesh probe points", "Bed probing"]]);
 const printProgressSources = ["m73FileCheckpoint", "slicerDisplay", "layerFraction"];
 const finishDayFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", day: "numeric", month: "short" });
 const finishFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", timeStyle: "short" });
 const thumbnailPattern = /^\/api\/operations\/snapmaker-u1\/thumbnail\/[0-9a-f]{32}$/;
+const vacuumMapPattern = /^\/api\/operations\/roborock-s5\/map\/[0-9a-f]{32}$/;
+const areaFormat = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const colorPattern = /^#[\da-f]{6}$/i;
 const absent = "—";
 
@@ -376,10 +381,127 @@ function createWaitingView(layout) {
   } };
 }
 
+function ageLabel(observedAt, now) {
+  if (!Number.isFinite(observedAt)) return "";
+  const seconds = Math.max(0, Math.floor((now - observedAt) / 1000));
+  return (seconds < 60 ? seconds + " s" : duration(seconds)) + " ago";
+}
+
+function createVacuumMap() {
+  const placeholder = el("span", "", "Map unavailable");
+  const frame = el("div", "vacuum-map-frame", placeholder);
+  const caption = el("figcaption", "vacuum-map-caption");
+  const figure = el("figure", "vacuum-map", frame, caption);
+  let latest;
+  let displayed;
+  let request;
+  let now;
+
+  function renderStatus() {
+    const freshness = displayed ? (displayed.freshUntil <= now ? "stale" : "fresh")
+      : request ? "loading" : "unavailable";
+    figure.dataset.freshness = freshness;
+    placeholder.textContent = request ? "Loading map" : "Map unavailable";
+    caption.hidden = !displayed;
+    if (displayed) {
+      const age = ageLabel(displayed.fetchedAt, now);
+      caption.textContent = freshness === "stale" ? "Map stale · " + age : "Map updated " + age;
+    }
+  }
+
+  function clearImage() {
+    displayed = undefined;
+    frame.replaceChildren(placeholder);
+  }
+
+  return { figure, update(map, timestamp) {
+    now = timestamp;
+    const url = text(map?.url);
+    const fetchedAt = instant(map?.fetchedAt);
+    const freshUntil = instant(map?.freshUntil);
+    const reading = vacuumMapPattern.test(url) && Number.isFinite(fetchedAt) && freshUntil >= fetchedAt
+      ? { url, fetchedAt, freshUntil } : null;
+
+    if (reading?.url !== latest?.url) {
+      request = undefined;
+      if (!reading) {
+        clearImage();
+      } else {
+        const picture = el("img", "vacuum-map-image");
+        picture.alt = "Roborock S5 cleaning map";
+        request = picture;
+        picture.addEventListener("load", () => {
+          if (request !== picture) return;
+          request = undefined;
+          displayed = latest;
+          frame.replaceChildren(picture);
+          renderStatus();
+        });
+        picture.addEventListener("error", () => {
+          if (request !== picture) return;
+          request = undefined;
+          clearImage();
+          renderStatus();
+        });
+        picture.src = reading.url;
+      }
+    }
+    latest = reading;
+    if (displayed && reading?.url === displayed.url) displayed = reading;
+    renderStatus();
+  } };
+}
+
+function createVacuumView() {
+  const heading = el("h2", "", "Roborock S5");
+  heading.id = "vacuum-panel-title";
+  const state = el("strong", "vacuum-state");
+  const observation = el("span", "vacuum-observation");
+  const metrics = el("dl", "vacuum-metrics");
+  const values = ["Battery", "Cleaning time", "Area cleaned", "Suction"].map(label => {
+    const value = el("dd", "vacuum-metric-value");
+    metrics.append(el("div", "vacuum-metric", el("dt", "", label), value));
+    return value;
+  });
+  const error = el("p", "vacuum-error");
+  const map = createVacuumMap();
+  const panel = el("section", "panel vacuum-panel",
+    el("header", "vacuum-header", heading, state, observation),
+    el("div", "vacuum-body", map.figure, el("div", "vacuum-readings", metrics, error)));
+  panel.setAttribute("aria-labelledby", heading.id);
+
+  return { panel, update({ content }, stale, now) {
+    panel.dataset.state = content.state;
+    panel.dataset.freshness = stale ? "stale" : "fresh";
+    state.textContent = vacuumStates.get(content.state);
+    const age = ageLabel(instant(content.observedAt), now);
+    observation.textContent = stale ? ["Status data stale", age].filter(Boolean).join(" · ")
+      : age ? "Status updated " + age : "";
+
+    const { batteryPercent, cleaningSeconds, cleanedAreaM2, suctionMode, errorCode } = content;
+    const readings = [
+      nonnegative(batteryPercent) && batteryPercent <= 100 ? batteryPercent + "%" : absent,
+      duration(cleaningSeconds),
+      nonnegative(cleanedAreaM2) ? areaFormat.format(cleanedAreaM2) + " m²" : absent,
+      text(suctionMode) || absent,
+    ];
+    values.forEach((value, index) => {
+      const reading = readings[index];
+      value.dataset.available = String(reading !== absent);
+      value.title = value.textContent = reading === absent ? "Unavailable" : reading;
+    });
+    const code = Number.isInteger(errorCode) && errorCode > 0 ? "Error code " + errorCode : "";
+    error.hidden = content.state !== "error";
+    error.title = error.textContent = [text(content.error), code].filter(Boolean).join(" · ") || "Error details unavailable";
+    map.update(content.map, now);
+  } };
+}
+
 const contextualViews = new Map([
   [printerKind, { create: createPrinterView, supports: content => states.has(content?.state) }],
   [waitingKind, { create: createWaitingView, supports: content => Number.isInteger(content?.count) && content.count > 0 &&
     Array.isArray(content.sessions) && content.sessions.length > 0 && content.sessions.every(Boolean) }],
+  [vacuumKind, { create: createVacuumView, supports: content => vacuumStates.has(content?.state) }],
 ]);
 
 export function activeContextualPanels(snapshot, now) {

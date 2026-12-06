@@ -7,6 +7,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Update="Operations/Roborock/roborock_s5.py" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../tools/RoborockS5/LICENSE.xiaomi-cloud-map-extractor"
+          Link="Operations/Roborock/LICENSE.xiaomi-cloud-map-extractor"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../../tools/PhysicalDisplayCast/cast_helper.py"
           Link="PhysicalDisplayCast/cast_helper.py" CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />

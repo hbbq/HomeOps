@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
@@ -6,8 +5,8 @@ namespace HomeOps.Api.Operations;
 
 internal sealed class U1Moonraker(HttpClient client, Uri origin, string? apiKey)
 {
-    internal const int MaxThumbnailBytes = 512 * 1024;
-    internal const int MaxThumbnailDimension = 1024;
+    internal const int MaxThumbnailBytes = BoundedPng.MaxBytes;
+    internal const int MaxThumbnailDimension = BoundedPng.MaxDimension;
     private const int MaxPlanBytes = 16 * 1024 * 1024;
     private const int MaxJsonBytes = 128 * 1024;
     internal static readonly string[] Extruders = ["extruder", "extruder1", "extruder2", "extruder3"];
@@ -230,7 +229,7 @@ internal sealed class U1ThumbnailCache(TimeProvider clock)
 
     internal string? Store(U1ThumbnailIdentity identity, byte[] png)
     {
-        if (!IsBoundedPng(png)) return null;
+        if (!BoundedPng.IsValid(png)) return null;
         lock (_gate)
         {
             var now = clock.GetUtcNow();
@@ -244,32 +243,6 @@ internal sealed class U1ThumbnailCache(TimeProvider clock)
         }
     }
 
-    // Only the verified PNG thumbnail format is served. Keep the image and the decoded dimensions bounded.
-    private static bool IsBoundedPng(ReadOnlySpan<byte> bytes)
-    {
-        ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
-        if (bytes.Length is < 57 or > U1Moonraker.MaxThumbnailBytes || !bytes.StartsWith(signature) ||
-            BinaryPrimitives.ReadUInt32BigEndian(bytes[8..]) != 13 || !bytes.Slice(12, 4).SequenceEqual("IHDR"u8))
-            return false;
-        if (BinaryPrimitives.ReadUInt32BigEndian(bytes[16..]) is 0 or > U1Moonraker.MaxThumbnailDimension ||
-            BinaryPrimitives.ReadUInt32BigEndian(bytes[20..]) is 0 or > U1Moonraker.MaxThumbnailDimension ||
-            bytes[24] is not (1 or 2 or 4 or 8 or 16) || bytes[25] is not (0 or 2 or 3 or 4 or 6) ||
-            bytes[26] != 0 || bytes[27] != 0 || bytes[28] > 1)
-            return false;
-
-        var foundImageData = false;
-        for (var offset = 33; offset + 12 <= bytes.Length;)
-        {
-            var length = BinaryPrimitives.ReadUInt32BigEndian(bytes[offset..]);
-            if (length > bytes.Length - offset - 12) return false;
-            var kind = bytes.Slice(offset + 4, 4);
-            offset += (int)length + 12;
-            if (kind.SequenceEqual("IDAT"u8) && length > 0) foundImageData = true;
-            if (kind.SequenceEqual("IEND"u8))
-                return foundImageData && length == 0 && offset == bytes.Length;
-        }
-        return false;
-    }
 }
 
 internal static class U1Json

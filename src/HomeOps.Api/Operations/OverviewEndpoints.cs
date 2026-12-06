@@ -23,7 +23,8 @@ internal static class OverviewEndpoints
         var path = context.Request.Path;
         if (path.StartsWithSegments(PhysicalDisplayProfile.DeveloperBoardPath) ||
             path.StartsWithSegments(PhysicalDisplayProfile.DeveloperFeedPath) ||
-            path.StartsWithSegments(U1ThumbnailCache.PathPrefix.TrimEnd('/')))
+            path.StartsWithSegments(U1ThumbnailCache.PathPrefix.TrimEnd('/')) ||
+            path.StartsWithSegments(RoborockMapCache.PathPrefix.TrimEnd('/')))
         {
             return OperationsCenterExtensions.IsDirectLocalRequest(context);
         }
@@ -79,6 +80,17 @@ internal static class OverviewEndpoints
             return DeveloperPrinterContext.ThumbnailToken(target) is { } token &&
                 cache.Get(token) is { } thumbnail
                 ? Results.Bytes(thumbnail.Content, thumbnail.ContentType)
+                : Results.NotFound();
+        }).ExcludeFromDescription();
+
+        app.MapGet(RoborockMapCache.PathPrefix + "{key}", (HttpContext context, RoborockMapCache cache) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            var target = context.Features.Get<IHttpRequestFeature>()?.RawTarget ?? "";
+            return RoborockMapCache.ImageKey(target) is { } key && cache.Get(key) is { } map
+                ? Results.Bytes(map, "image/png")
                 : Results.NotFound();
         }).ExcludeFromDescription();
     }

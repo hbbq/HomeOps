@@ -11,6 +11,19 @@ const assets = new URL("../src/HomeOps.Api/wwwroot/", import.meta.url);
 const profilePath = "/operations/developer-overview";
 const receiverPath = "/operations/physical-display";
 const overviewPath = "/api/operations/developer-overview";
+const vacuumMapPath = "/api/operations/roborock-s5/map/" + "a".repeat(32);
+const failedMapPath = vacuumMapPath.replace(/a{32}$/, "b".repeat(32));
+const refreshedMapPath = vacuumMapPath.replace(/a{32}$/, "c".repeat(32));
+const vacuumMap = `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="320" viewBox="0 0 520 320">
+  <path d="M22 28h201v123h-42v143H22z" fill="#244b60"/>
+  <path d="M223 28h80v266H181V151h42z" fill="#4c5267"/>
+  <path d="M303 28h193v171H303z" fill="#275b59"/>
+  <path d="M303 199h193v95H303z" fill="#4f4267"/>
+  <path d="M22 28h474v266H22z M223 28v50m0 38v35h-42v55m0 40v48M303 28v27m0 41v105m0 40v53m0-95h193" fill="none" stroke="#a0bac8" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M263 271V78h160v72h-89V114h123v48H323V61h151v119H315V75H186V48H43v220h108V62H59v192h77V76H74v165h46V91H88v133h16V107h85v-7" fill="none" stroke="#86e6dc" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <rect x="250" y="267" width="26" height="16" rx="4" fill="#c9def0"/>
+  <circle cx="189" cy="100" r="11" fill="#83e7dc" stroke="#1c4955" stroke-width="4"/>
+</svg>`;
 const artifacts = resolve(process.argv[2] ?? ".artifacts/developer-overview");
 const edge = process.env.HOMEOPS_EDGE_PATH ?? "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const temp = await realpath(tmpdir());
@@ -32,20 +45,23 @@ let officeWeather;
 let contextualLayout;
 let printerActive;
 let waitingSessions;
+let vacuumPanel;
+let mapRequests = 0;
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
   const json = (data, status = 200) => res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(data));
   if (path === overviewPath) {
     const now = Date.now();
-    const printer = overviewSnapshot(now, contextualLayout, "mid-print", now);
-    const contextualPanels = printerActive ? printer.contextualPanels ?? [] : [];
+    const overview = overviewSnapshot(now, contextualLayout, "mid-print", now);
+    const contextualPanels = printerActive ? overview.contextualPanels ?? [] : [];
     if (waitingSessions?.length) contextualPanels.push({
       kind: "codex-waiting-for-input", priority: 75, freshness: "fresh",
       freshUntil: stamp(now + 60_000), expiresAt: stamp(now + 120_000),
       content: { count: waitingSessions.length, sessions: waitingSessions },
     });
+    if (vacuumPanel) contextualPanels.push(vacuumPanel);
     return json({
-      ...(waitingSessions ? printer : { activity, openAi: { days: days(30) } }),
+      ...(waitingSessions || vacuumPanel ? overview : { activity, openAi: { days: days(30) } }),
       serverTime: stamp(now),
       status: officeWeather,
       codexMonitor: summary, contextualLayout, contextualPanels,
@@ -54,6 +70,10 @@ const server = createServer(async (req, res) => {
   if (path === thumbnailPath) {
     const thumbnail = await readFile(new URL("../tools/U1Preview/fixture-enclosure.png", import.meta.url));
     return res.writeHead(200, { "Content-Type": "image/png" }).end(thumbnail);
+  }
+  if ([vacuumMapPath, refreshedMapPath].includes(path)) {
+    mapRequests++;
+    return res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "no-store" }).end(vacuumMap);
   }
   if (path === "/api/operations/claude-capacity") return json({ source: { status: "disabled" } });
   if (path === "/render-heartbeat" && req.method === "POST") {
@@ -242,6 +262,7 @@ try {
       });
       assert.deepEqual(weather.result.value, [], "All 27 weather paths and the fallback draw within the SVG viewBox");
       await verifyContextualPanels(inspect, call, baseline);
+      await verifyVacuumPanel(inspect, call, baseline);
     }
     console.log("Verified " + mode + " topbar with a " + width + "×" + height + " viewport");
   }
@@ -368,6 +389,123 @@ async function verifyContextualPanels(inspect, call, baseline) {
   assertDualProgress(await awaitPanel(printerKind, false, "printer resumes when the visible Codex panel deactivates"));
 }
 
+async function verifyVacuumPanel(inspect, call, baseline) {
+  const vacuumKind = "roborock-s5";
+  const printerKind = "snapmaker-u1";
+  const waitingKind = "codex-waiting-for-input";
+  const awaitPanel = async (kind, description, matches = () => true, timeout) => {
+    const layout = await until(async () => {
+      const current = await inspect();
+      return current?.contextual.kind === kind && matches(current) && current;
+    }, description, timeout);
+    assert.ok(layout.noOverlap && layout.panelsFit);
+    assert.equal(layout.hasScroll, false);
+    assert.deepEqual(layout.positions, baseline.positions);
+    if (kind === vacuumKind) assert.deepEqual(layout.contextual.vacuum.overflow, [], "Map and metrics fit in their contextual slot");
+    return layout.contextual;
+  };
+  const showVacuum = (description, matches, timeout) => awaitPanel(vacuumKind, description,
+    layout => matches(layout.contextual.vacuum, layout), timeout);
+  const screenshot = async variant => {
+    const { data } = await call("Page.captureScreenshot", { format: "png" });
+    await writeFile(join(artifacts, "receiver-roborock-s5-" + variant + ".png"), Buffer.from(data, "base64"));
+  };
+  const now = Date.now();
+  const map = { url: vacuumMapPath, fetchedAt: stamp(now - 12_000), freshUntil: stamp(now + 60_000) };
+  const envelope = { kind: vacuumKind, freshness: "fresh",
+    freshUntil: stamp(now + 60_000), expiresAt: stamp(now + 120_000) };
+  const cleaning = { state: "cleaning", batteryPercent: 79, cleaningSeconds: 1014, cleanedAreaM2: 28.4,
+    suctionMode: "Balanced", errorCode: null, error: null, observedAt: stamp(now - 2000), map };
+  const change = (content = {}, metadata = {}) => {
+    vacuumPanel = { ...envelope, priority: content.state === "error" ? 100 : 50, ...metadata,
+      content: { ...cleaning, ...content } };
+  };
+
+  printerActive = false;
+  change();
+  const fresh = await showVacuum("fresh Roborock cleaning map", (vacuum, layout) =>
+    vacuum.mapFreshness === "fresh" && !layout.contextual.rotating);
+  assert.equal(fresh.vacuum.state, "Cleaning");
+  assert.match(fresh.vacuum.observation, /^Status updated \d+ s ago$/);
+  assert.match(fresh.vacuum.caption, /^Map updated \d+ s ago$/);
+  assert.equal(fresh.vacuum.image, vacuumMapPath);
+  assert.equal(fresh.vacuum.imageFit, "contain");
+  assert.deepEqual(fresh.vacuum.imageSize, [520, 320]);
+  assert.deepEqual(fresh.vacuum.metrics, [["Battery", "79%"], ["Cleaning time", "16 min"], ["Area cleaned", "28.4 m²"], ["Suction", "Balanced"]]);
+  await screenshot("cleaning");
+
+  const previousMapRequests = mapRequests;
+  change({ batteryPercent: 78, cleanedAreaM2: 29 });
+  await showVacuum("Roborock metrics refresh without reloading the same image", vacuum => vacuum.metrics[0][1] === "78%");
+  assert.equal(mapRequests, previousMapRequests);
+
+  for (const layout of ["a", "b", "c"]) {
+    contextualLayout = layout;
+    await showVacuum("Roborock map in layout " + layout, (vacuum, current) =>
+      current.contextualLayout === layout && vacuum.mapFreshness === "fresh");
+  }
+
+  change({ state: "returning", map: { ...map, url: refreshedMapPath, fetchedAt: stamp(now), freshUntil: stamp(now + 65_000) } });
+  const returned = await showVacuum("Roborock returning and fresh map replacement", vacuum => vacuum.image === refreshedMapPath);
+  assert.equal(returned.vacuum.state, "Returning to dock");
+  change({ state: "paused", map: { ...map, url: refreshedMapPath, freshUntil: stamp(now - 1000) } });
+  const staleMap = await showVacuum("Roborock paused with a stale cached map", vacuum => vacuum.mapFreshness === "stale");
+  assert.equal(staleMap.vacuum.state, "Paused");
+  assert.equal(staleMap.vacuum.image, refreshedMapPath);
+  assert.match(staleMap.vacuum.caption, /^Map stale · \d+ s ago$/);
+  assert.match(staleMap.vacuum.observation, /^Status updated /);
+  await screenshot("stale-map");
+
+  change({ state: "error", batteryPercent: 0, cleaningSeconds: 0, cleanedAreaM2: 0, suctionMode: null,
+    errorCode: 5, error: "Main brush jammed", map: null });
+  const error = await showVacuum("Roborock error with no map", vacuum => vacuum.state === "Error" && vacuum.mapFreshness === "unavailable");
+  assert.equal(error.vacuum.error, "Main brush jammed · Error code 5");
+  assert.deepEqual(error.vacuum.metrics.map(([, value]) => value), ["0%", "0 min", "0 m²", "Unavailable"]);
+  assert.equal(error.vacuum.image, null);
+  assert.equal(error.vacuum.placeholder, "Map unavailable");
+  await screenshot("unavailable-map");
+
+  change({ state: "paused", map: { ...map, url: failedMapPath } }, { freshness: "stale" });
+  const failed = await showVacuum("Roborock map request failure falls back to unavailable", vacuum =>
+    vacuum.state === "Paused" && vacuum.mapFreshness === "unavailable");
+  assert.match(failed.vacuum.observation, /^Status data stale/);
+  assert.equal(failed.vacuum.image, null);
+  assert.equal(failed.vacuum.placeholder, "Map unavailable");
+
+  change({ state: "docked" });
+  await awaitPanel(null, "docked Roborock restores the normal board", layout => layout.panelCount === 7);
+  printerActive = true;
+  await awaitPanel(printerKind, "printer without the docked vacuum");
+  change();
+  const printerAndVacuum = await showVacuum("newly active Roborock shares the slot with the printer", (vacuum, layout) =>
+    vacuum.mapFreshness === "fresh" && layout.contextual.rotating);
+  assert.deepEqual(printerAndVacuum.mountedKinds, [vacuumKind, printerKind]);
+  assert.deepEqual(printerAndVacuum.bounds, fresh.bounds);
+
+  printerActive = false;
+  waitingSessions = [{ project: "HomeOps", title: "Review the operations checklist", waitingSince: stamp(now - 60_000) }];
+  const waitingAndVacuum = await awaitPanel(waitingKind, "newly waiting Codex shares the slot with Roborock",
+    layout => layout.contextual.rotating);
+  assert.deepEqual(waitingAndVacuum.mountedKinds, [waitingKind, vacuumKind]);
+  assert.deepEqual(waitingAndVacuum.bounds, fresh.bounds);
+
+  printerActive = true;
+  const all = await awaitPanel(printerKind, "all three contextual panels share one slot", layout => layout.contextual.rotating);
+  assert.deepEqual(all.mountedKinds, [printerKind, waitingKind, vacuumKind]);
+  await showVacuum("Roborock returns during automatic three-panel rotation", (vacuum, layout) =>
+    vacuum.mapFreshness === "fresh" && layout.contextual.rotating, 13_000);
+  const next = await awaitPanel(waitingKind, "Codex follows Roborock in the rotation", layout => layout.contextual.rotating, 13_000);
+  assert.deepEqual(next.bounds, fresh.bounds);
+
+  vacuumPanel = null;
+  waitingSessions = null;
+  const restored = await awaitPanel(printerKind, "printer remains when Roborock and Codex deactivate",
+    layout => !layout.contextual.rotating);
+  assert.deepEqual(restored.mountedKinds, [printerKind]);
+  printerActive = false;
+  await awaitPanel(null, "normal board restored after the shared slot is empty", layout => layout.panelCount === 7);
+}
+
 async function until(read, description, timeout = 9_000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -415,6 +553,12 @@ function readLayout(receiver) {
     inner.right <= outer.right + tolerance && inner.bottom <= outer.bottom + tolerance;
   const clipped = node => node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight;
   const rows = Array.from(panel?.querySelectorAll(".codex-waiting-row") ?? []).filter(shown);
+  const map = panel?.querySelector(".vacuum-map");
+  const image = map?.querySelector(".vacuum-map-image");
+  const placeholder = map?.querySelector(".vacuum-map-frame span");
+  const error = panel?.querySelector(".vacuum-error");
+  const vacuumFields = Array.from(panel?.querySelectorAll(".vacuum-header > *, .vacuum-map, .vacuum-map-caption, .vacuum-metric > *, .vacuum-error") ?? [])
+    .filter(shown);
   const contextual = {
     kind: panel?.dataset.contextualKind ?? null,
     rotating: shown(doc.querySelector(".contextual-rotation")),
@@ -424,6 +568,23 @@ function readLayout(receiver) {
     count: panel?.querySelector(".codex-waiting-count")?.textContent,
     page: panel?.querySelector(".codex-waiting-page")?.textContent,
     bounds: panel ? rect(panel).toJSON() : null,
+    vacuum: map ? {
+      state: panel.querySelector(".vacuum-state").textContent,
+      observation: panel.querySelector(".vacuum-observation").textContent,
+      metrics: Array.from(panel.querySelectorAll(".vacuum-metric"), metric =>
+        [metric.querySelector("dt").textContent, metric.querySelector("dd").textContent]),
+      error: shown(error) ? error.textContent : null,
+      mapFreshness: map.dataset.freshness,
+      caption: map.querySelector("figcaption").textContent,
+      placeholder: shown(placeholder) ? placeholder.textContent : null,
+      image: shown(image) ? image.getAttribute("src") : null,
+      imageSize: shown(image) ? [image.naturalWidth, image.naturalHeight] : null,
+      imageFit: shown(image) ? style(image).objectFit : null,
+      overflow: vacuumFields.filter(node => !contains(rect(panel), rect(node)) ||
+        node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight + 1)
+        .map(node => [node.tagName, node.className, node.clientWidth, node.scrollWidth, node.clientHeight, node.scrollHeight])
+        .concat(shown(image) && !contains(rect(map.querySelector(".vacuum-map-frame")), rect(image)) ? [["Map image"]] : []),
+    } : null,
     rows: rows.map((row, index) => {
       const title = row.querySelector(".codex-waiting-title");
       const project = row.querySelector(".codex-waiting-project");

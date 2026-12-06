@@ -14,7 +14,8 @@ internal sealed class PhysicalDisplayRequests(
     ILogger logger,
     int? officeTemperaturePointId = null,
     string? contextualLayout = null,
-    U1ThumbnailCache? thumbnailCache = null)
+    U1ThumbnailCache? thumbnailCache = null,
+    RoborockMapCache? vacuumMaps = null)
 {
     internal const int MaxHeartbeatBytes = 512;
     private const int MaxFeedBytes = 512 * 1024;
@@ -60,8 +61,9 @@ internal sealed class PhysicalDisplayRequests(
             _ => (DisplayFeedKind?)null
         };
 
-        var thumbnailToken = profile == PhysicalDisplayProfile.DeveloperOverview && contextualLayout is "a" or "b" or "c"
-            ? DeveloperPrinterContext.ThumbnailToken(target) : null;
+        var contextual = profile == PhysicalDisplayProfile.DeveloperOverview && contextualLayout is "a" or "b" or "c";
+        var thumbnailToken = contextual ? DeveloperPrinterContext.ThumbnailToken(target) : null;
+        var mapKey = contextual ? RoborockMapCache.ImageKey(target) : null;
 
         if (target == HeartbeatPath)
         {
@@ -70,7 +72,7 @@ internal sealed class PhysicalDisplayRequests(
             else
                 await HandleHeartbeatAsync(context);
         }
-        else if (asset is null && feed is null && thumbnailToken is null)
+        else if (asset is null && feed is null && thumbnailToken is null && mapKey is null)
         {
             response.StatusCode = StatusCodes.Status404NotFound;
         }
@@ -90,6 +92,13 @@ internal sealed class PhysicalDisplayRequests(
         {
             if (thumbnailCache?.Get(thumbnailToken) is { } thumbnail)
                 await WriteAsync(context, thumbnail.Content, thumbnail.ContentType);
+            else
+                response.StatusCode = StatusCodes.Status404NotFound;
+        }
+        else if (mapKey is not null)
+        {
+            if (vacuumMaps?.Get(mapKey) is { } map)
+                await WriteAsync(context, map, "image/png");
             else
                 response.StatusCode = StatusCodes.Status404NotFound;
         }

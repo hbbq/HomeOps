@@ -115,6 +115,24 @@ test("contextual selection respects the profile, known kinds, priority and visib
   assert.equal(activeContextualPanels({ contextualLayout: "c", contextualPanels }, now + 1000).size, 0);
 });
 
+test("the Roborock S5 shares the contextual slot only while active or in error", () => {
+  const envelope = { priority: 80, freshness: "fresh", expiresAt: new Date(now + 1000).toISOString() };
+  const printer = { ...envelope, kind: "snapmaker-u1", content: { state: "printing" } };
+  const waiting = { ...envelope, kind: "codex-waiting-for-input", content: { count: 1, sessions: [{}] } };
+  const active = state => ({ ...envelope, kind: "roborock-s5", content: { state, map: null } });
+  for (const contextualLayout of ["a", "b", "c"]) {
+    for (const state of ["cleaning", "returning", "paused", "error"]) {
+      const vacuum = active(state);
+      const contextualPanels = [printer, waiting, vacuum];
+      assert.deepEqual([...activeContextualPanels({ contextualLayout, contextualPanels }, now).values()], contextualPanels);
+    }
+  }
+  for (const state of ["idle", "docked", "charging", "offline", undefined]) {
+    const snapshot = { contextualLayout: "c", contextualPanels: [active(state), printer, waiting] };
+    assert.deepEqual([...activeContextualPanels(snapshot, now).values()], [printer, waiting]);
+  }
+});
+
 test("a fresh slicer-only estimate remains scoped and never becomes a job finish", () => {
   const content = { state: "printing", estimates: {
     printRemaining: { value: 2120, scope: "slicerPlan", observedAt: new Date(now).toISOString() },

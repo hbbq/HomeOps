@@ -329,3 +329,11 @@ The actual Kontor receiver reported a 1,920 × 1,080 document, a 1,280 × 720 ou
 The live preview had 14 of 14 local calendar days for Codex Activity, WakaTime, local commits and GitHub commits. OpenAI reported 29 of 30 UTC buckets in USD, with all three cost summaries marked partial while the provider had not reported the latest day. Claude's five-hour window reported its remaining percentage without a verified reset, so that panel omitted the countdown and pace reference. The two weekly windows rendered their verified cycles.
 
 The solution build passed with zero warnings and errors. All 469 .NET, 66 JavaScript and 34 Python tests passed.
+
+## Roborock S5 contextual panel
+
+The Developer Overview can show the Xiaomi Home-paired S5 in the existing contextual slot. Cleaning, returning, a pause in an active run, and device faults make the panel eligible. Charging clears it. An active lease expires 35 seconds after the last successful observation. The panel retains the last valid time and area together through a return to the dock, where the firmware can keep or reset the previous run's counters.
+
+On the Windows HomeOps host, use the same account that ran the Phase 1 Xiaomi sign-in. Run [the Roborock dependency installer](../../tools/RoborockS5/install.ps1) with a Windows Python 3.11 executable. In HomeOps configuration, set `Operations:RoborockS5:PythonPath` to the returned executable and `Operations:RoborockS5:Enabled` to `true`. Use the existing Developer Overview contextual layout (a, b, or c). The worker opens the existing `device.dpapi` and `cloud.dpapi` files in `%LOCALAPPDATA%\RoborockS5-Phase1` under that account.
+
+Status uses MiIO on the LAN. Xiaomi map requests run approximately every 90 seconds while cleaning, and the last image carries its own freshness timestamp. The map cache is in memory. An authentication failure backs off while status polling continues. The owner can renew the cloud session with the interactive Phase 1 setup under the same Windows account. Set `Operations:RoborockS5:MapEnabled` to `false` for telemetry-only operation.

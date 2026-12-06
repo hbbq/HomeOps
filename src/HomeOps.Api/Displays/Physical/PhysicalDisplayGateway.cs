@@ -13,7 +13,8 @@ internal sealed class PhysicalDisplayGateway(
     OperationsCollector collector,
     DisplayDeliveryHealth health,
     ILogger<PhysicalDisplayGateway> logger,
-    U1ThumbnailCache thumbnailCache) : IHostedService
+    U1ThumbnailCache thumbnailCache,
+    RoborockMapCache? vacuumMaps = null) : IHostedService
 {
     private WebApplication? _listener;
     private PhysicalDisplayRequests? _requests;
@@ -53,7 +54,7 @@ internal sealed class PhysicalDisplayGateway(
             var requests = new PhysicalDisplayRequests(network, profile,
                 profile.LoadAssets(environment.WebRootFileProvider), collector, health, logger,
                 PhysicalDisplayProfile.OfficeTemperaturePointId(configuration),
-                PhysicalDisplayProfile.DeveloperContextualLayout(configuration), thumbnailCache);
+                PhysicalDisplayProfile.DeveloperContextualLayout(configuration), thumbnailCache, vacuumMaps);
             listener = CreateListener(network, requests);
             await listener.StartAsync(cancellationToken);
             _listener = listener;

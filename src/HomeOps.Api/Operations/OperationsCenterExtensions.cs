@@ -23,6 +23,9 @@ internal static class OperationsCenterExtensions
         services.AddSingleton<U1ThumbnailCache>();
         if (configuration.GetValue("Operations:SnapmakerU1:Enabled", false))
             services.AddSingleton<IOperationsSource, U1OperationsSource>();
+        services.AddSingleton<RoborockMapCache>();
+        if (configuration.GetValue("Operations:RoborockS5:Enabled", false))
+            services.AddSingleton<IOperationsSource, RoborockOperationsSource>();
         services.AddSingleton<LocalGitOperationsSource>();
         services.AddSingleton<IOperationsSource>(provider => provider.GetRequiredService<LocalGitOperationsSource>());
         services.AddSingleton<GitHubOperationsSource>();

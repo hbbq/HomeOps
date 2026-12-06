@@ -8,6 +8,10 @@ internal sealed class OperationsOptions
     public bool AllowRemoteAccess { get; set; }
     public string ActivityPath { get; set; } = "App_Data/operations/activity-v1.json";
     public U1Options SnapmakerU1 { get; set; } = new();
+    public RoborockOptions RoborockS5 { get; set; } = new()
+    {
+        Enabled = false, IntervalSeconds = 5, TimeoutSeconds = 9, StaleAfterSeconds = 20
+    };
 
     public CodexCapacityOptions CodexCapacity { get; set; } = new()
     {
