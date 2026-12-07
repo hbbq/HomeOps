@@ -10,7 +10,6 @@ internal static class DeveloperDisplayProjection
 {
     private const int ActivityDays = 14;
     private const int CostDays = 30;
-    private const int WeeklyMinutes = 7 * 24 * 60;
     private const string WeeklyMeter = "seven_day";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly char[] NameSeparators = [' ', '-', '_', '/'];
@@ -128,10 +127,7 @@ internal static class DeveloperDisplayProjection
 
     private static object WeeklyCapacity(CodexCapacityData data, DateTimeOffset? observation, DateTimeOffset now)
     {
-        var weekly = data.Windows.Where(window => window.WindowMinutes == WeeklyMinutes)
-            .OrderByDescending(window => window.ResetsAt > now)
-            .ThenByDescending(window => window.Id is "codex/primary" or "codex/secondary")
-            .FirstOrDefault();
+        var weekly = data.WeeklyWindow(now);
         return new
         {
             source = data.Source is "appServer" or "agentController" ? data.Source : null,
@@ -149,7 +145,7 @@ internal static class DeveloperDisplayProjection
         DateTimeOffset? observation, DateTimeOffset now)
     {
         if (weekly.ResetsAt is not { } reset || observation is not { } observed) return [];
-        var begin = reset.AddMinutes(-WeeklyMinutes);
+        var begin = reset.AddMinutes(-CodexCapacityData.WeeklyMinutes);
         var segment = 0;
         CodexCapacityPoint? previous = null;
         var history = new List<CapacityDayPoint>();

@@ -215,6 +215,11 @@ app.MapGet("/", () => Results.Ok(new ServiceInfoResponse("HomeOps", "v1")))
     .WithTags("Service")
     .Produces<ServiceInfoResponse>();
 app.MapHomeOpsEndpoints();
+app.MapGet("/api/codex/summary", (HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return TypedResults.Ok(context.RequestServices.GetService<OperationsCollector>()?.CodexSummary() ?? new());
+});
 if (codexMonitorEnabled)
     app.MapCodexMonitor();
 if (codexAnalyticsEnabled)

@@ -85,6 +85,7 @@ public sealed class CodexActivityTests : IDisposable
 
         Assert.Equal(135, projected.TodayTokens);
         Assert.Equal(3, projected.TodaySessions);
+        Assert.Equal(1, projected.TodayMainSessions);
         Assert.Equal(15, projected.Origins.Single(row => row.Name == "Subagent").Tokens);
     }
 

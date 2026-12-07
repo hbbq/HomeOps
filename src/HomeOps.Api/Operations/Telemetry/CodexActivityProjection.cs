@@ -28,6 +28,9 @@ internal sealed record CodexActivityData(
 
     [JsonIgnore]
     internal DateTimeOffset? ObservedThrough { get; init; }
+
+    [JsonIgnore]
+    internal int? TodayMainSessions { get; init; }
 }
 
 internal sealed record CodexActivityDimension(string Name, long Tokens, int Sessions);
@@ -82,7 +85,8 @@ internal static class CodexActivityProjection
             var breakdown = Sum(onDay.Select(pair => pair.Bucket.Tokens));
             var display = new CodexActivityDay(date, breakdown.TotalTokens, daySessions.Length);
             var comparison = new CodexActivityComparisonDay(date, breakdown, DimensionsFor(daySessions, onDay, ProjectName));
-            return (Display: display, Comparison: comparison);
+            return (Display: display, Comparison: comparison,
+                MainSessions: date == today ? daySessions.Count(session => session.Origin != "Subagent") : 0);
         }).ToArray();
         var daily = days.Select(day => day.Display).ToArray();
         var activeSessions = sessions.Where(session =>
@@ -106,7 +110,8 @@ internal static class CodexActivityProjection
         {
             FourteenDayHistory = confirmedHistory ? daily : [],
             FourteenDayHistoryComplete = confirmedHistory,
-            ComparisonDays = days.Select(day => day.Comparison).ToArray()
+            ComparisonDays = days.Select(day => day.Comparison).ToArray(),
+            TodayMainSessions = days[^1].MainSessions
         };
     }
 

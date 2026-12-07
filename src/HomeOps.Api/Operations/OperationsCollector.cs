@@ -22,6 +22,34 @@ internal sealed class OperationsCollector(
     internal CodexDeveloperSummary DeveloperCodexSummary(DateTimeOffset now) =>
         codexMonitor?.ReadDeveloperSummary(now) ?? CodexDeveloperSummary.Unknown;
 
+    internal CodexTelemetrySummary CodexSummary()
+    {
+        var now = clock.GetUtcNow();
+        var live = DeveloperCodexSummary(now);
+        CodexCapacityData? capacity;
+        CodexActivityData? activityData = null;
+        lock (_publishGate)
+        {
+            capacity = FreshSource("codexCapacity")?.Data as CodexCapacityData;
+            if (FreshSource("codexActivity") is { LastObservationAt: { } observed, Data: CodexActivityData data } &&
+                CodexActivityProjection.LocalDate(observed) == CodexActivityProjection.LocalDate(now))
+                activityData = data;
+        }
+
+        var weekly = capacity?.WeeklyWindow(now);
+        return new(weekly?.RemainingPercent, CodexCapacityWindow.SecondsUntilReset(weekly?.ResetsAt, now),
+            live.ActiveSessions, live.ActiveAgents, live.InputSessions,
+            capacity?.Credits?.Balance, capacity?.ResetCreditsAvailable,
+            activityData?.TodayTokens == 0 && !activityData.IsComplete && !activityData.UsesSharedHistory
+                ? null : activityData?.TodayTokens,
+            activityData?.TodayMainSessions == 0 && !activityData.IsComplete && !activityData.UsesSharedHistory
+                ? null : activityData?.TodayMainSessions);
+
+        OperationsSourceSnapshot? FreshSource(string key) =>
+            _byKey.TryGetValue(key, out var source) && source.Options.Enabled &&
+            Envelope(source, now, overview: true) is { Freshness: "fresh" } snapshot ? snapshot : null;
+    }
+
     internal ClaudeCapacitySnapshot? ClaudeCapacitySnapshot()
     {
         lock (_publishGate)

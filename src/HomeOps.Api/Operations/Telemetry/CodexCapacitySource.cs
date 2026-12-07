@@ -24,7 +24,11 @@ internal sealed class CodexCapacityOptions : OperationsSourceOptions
 }
 
 internal sealed record CodexCapacityWindow(string Id, string Label, decimal UsedPercent,
-    decimal RemainingPercent, int? WindowMinutes, DateTimeOffset? ResetsAt, long? ResetInSeconds);
+    decimal RemainingPercent, int? WindowMinutes, DateTimeOffset? ResetsAt, long? ResetInSeconds)
+{
+    internal static long? SecondsUntilReset(DateTimeOffset? resetsAt, DateTimeOffset now) =>
+        resetsAt is { } reset ? Math.Max(0, (long)Math.Ceiling((reset - now).TotalSeconds)) : null;
+}
 
 internal sealed record CodexCapacityCredits(bool? HasCredits, bool? Unlimited, decimal? Balance);
 internal sealed record CodexCapacitySample(string Source, DateTimeOffset CapturedAt,
@@ -43,7 +47,16 @@ internal sealed record CodexCapacityPoint(DateTimeOffset Timestamp, decimal Used
 }
 internal sealed record CodexCapacityData(string Source, IReadOnlyList<CodexCapacityWindow> Windows,
     IReadOnlyList<CodexCapacityPoint> History, CodexCapacityCredits? Credits, int? ResetCreditsAvailable,
-    bool? OrdinaryUsageAllowed);
+    bool? OrdinaryUsageAllowed)
+{
+    internal const int WeeklyMinutes = 7 * 24 * 60;
+
+    internal CodexCapacityWindow? WeeklyWindow(DateTimeOffset now) =>
+        Windows.Where(window => window.WindowMinutes == WeeklyMinutes)
+            .OrderByDescending(window => window.ResetsAt > now)
+            .ThenByDescending(window => window.Id is "codex/primary" or "codex/secondary")
+            .FirstOrDefault();
+}
 
 internal sealed class CodexCapacitySource(
     IOptions<OperationsOptions> settings,
@@ -117,7 +130,7 @@ internal sealed class CodexCapacitySource(
 
         var windows = sample.Windows.Select(window => window with
         {
-            ResetInSeconds = window.ResetsAt is { } reset ? Math.Max(0, (long)Math.Ceiling((reset - now).TotalSeconds)) : null
+            ResetInSeconds = CodexCapacityWindow.SecondsUntilReset(window.ResetsAt, now)
         }).ToArray();
         var history = _history.Project(sample.Source, windows, now);
         var data = new CodexCapacityData(sample.Source, windows, history, sample.Credits,

@@ -52,6 +52,7 @@ internal sealed class CodexActivityHistoryAdapter(CodexAnalyticsStore store)
             ObservedThrough = observed > now ? now : observed,
             CoverageReasons = reasons.Order(StringComparer.Ordinal).ToArray(),
             TodaySessions = Known(data.TodaySessions, todayComplete),
+            TodayMainSessions = Known(data.TodayMainSessions, todayComplete),
             SevenDaySessions = Known(data.SevenDaySessions, weekComplete),
             TodayTokens = Known(data.TodayTokens, todayComplete),
             SevenDayTokens = Known(data.SevenDayTokens, weekComplete),
