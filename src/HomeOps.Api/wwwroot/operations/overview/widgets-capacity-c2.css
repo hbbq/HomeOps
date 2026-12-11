@@ -3,7 +3,7 @@
   grid-template-rows: minmax(0, 1fr) auto auto auto;
   gap: 9px;
 }
-.c2-plot-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); min-height: 0; }
+.c2-plot-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); min-height: 0; }
 .c2-window {
   display: grid;
   grid-template-rows: 22px 57px 7px minmax(0, 1fr);
@@ -45,6 +45,10 @@
 .c2-window .ow-chart { --ow-axis: 35px; height: 100%; min-height: 0; }
 .c2-window .ow-axis-label, .c2-window .ow-chart-missing, .c2-window .ow-chart-notice { font-size: 12px; }
 .c2-window .ow-x-axis:has(:only-child) { justify-content: center; }
+.c2-plot-grid-compact .c2-window { grid-template-columns: minmax(0, 1fr); }
+.c2-plot-grid-compact .c2-reading { display: grid; gap: 0; }
+.c2-plot-grid-compact .c2-percentage { font-size: 33px; }
+.c2-plot-grid-compact .c2-reset strong { font-size: 14px; }
 .c2-legend { justify-content: center; gap: 17px; font-size: 12px; }
 .c2-legend .ow-reference-key::before {
   width: 14px;
@@ -75,7 +79,7 @@
 }
 
 @media (max-width: 1135px) {
-  .c2-plot-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .c2-plot-grid { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .c2-window, .c2-window:first-child { padding-inline: 0; }
   .c2-window + .c2-window { border-inline-start: 0; border-block-start: 1px solid var(--ow-line); padding-top: 8px; }
 }

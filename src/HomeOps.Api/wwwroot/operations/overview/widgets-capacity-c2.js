@@ -31,6 +31,15 @@ function remainingOf(window) {
   return percentage(window?.usedPercent) ? 100 - window.usedPercent : null;
 }
 
+export function visibleClaudeModelWindows(envelope, now) {
+  if (["disabled", "notConfigured"].includes(envelope?.status)) return [];
+  return rows(envelope?.data?.windows).filter(window => {
+    const reset = Date.parse(window?.resetsAt);
+    return window?.modelScope && valid(remainingOf(window)) && valid(reset) && reset > now &&
+      !["expired", "inactive", "unavailable"].includes(window.status);
+  });
+}
+
 function codexLabel(window) {
   const provider = label(window?.label, "").replace(/^Codex\s*(?:·\s*)?/i, "").trim();
   const minutes = window?.windowMinutes;
@@ -158,13 +167,17 @@ export function aiCapacity(context, presentation = {}) {
   const claudeMeters = rows(claude.data?.windows);
   const columns = [chartColumn({ id: "codex", provider: "codex", title: codexLabel(primary), window: primary,
     envelope: codex, view: codexView, now, presentation })];
-  for (const [id, period] of claudeWindows) {
-    const window = claudeMeters.find(item => item.id === id);
+  const claudeColumns = [
+    ...claudeWindows.map(([id, period]) => [id, period, claudeMeters.find(item => item.id === id)]),
+    ...visibleClaudeModelWindows(claude, now).map(window => [window.id, window.modelScope, window]),
+  ];
+  for (const [id, name, window] of claudeColumns) {
     const view = claudeQuotaView(window, claude.data?.history, claude.lastObservationAt, now);
-    columns.push(chartColumn({ id, provider: "claude", title: `Claude · ${period}`, window, envelope: claude,
+    columns.push(chartColumn({ id, provider: "claude", title: `Claude · ${name}`, window, envelope: claude,
       view, now, presentation }));
   }
-  return parts("c2-capacity", el("div", "c2-plot-grid", ...columns),
+  const plotGrid = el("div", columns.length > 3 ? "c2-plot-grid c2-plot-grid-compact" : "c2-plot-grid", ...columns);
+  return parts("c2-capacity", plotGrid,
     el("div", "ow-legend c2-legend", chartKey("ow-teal", "Remaining"),
       el("span", "ow-reference-key", "Even pace"), el("span", "ow-now-key", "Now")),
     creditLedger(codex.data, claude.data),

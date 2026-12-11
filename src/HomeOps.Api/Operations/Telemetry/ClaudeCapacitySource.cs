@@ -19,7 +19,10 @@ internal sealed class ClaudeCapacityOptions : OperationsSourceOptions
 }
 
 internal sealed record ClaudeCapacityWindow(string Id, string Label, decimal? UsedPercent,
-    decimal? RemainingPercent, int? WindowMinutes, DateTimeOffset? ResetsAt, string Status);
+    decimal? RemainingPercent, int? WindowMinutes, DateTimeOffset? ResetsAt, string Status)
+{
+    public string? ModelScope => ClaudeCapacityClient.ModelScope(Id);
+}
 
 internal sealed record ClaudeExtraUsage(bool? IsEnabled, long? UsedMinorUnits, long? LimitMinorUnits,
     decimal? UtilizationPercent, string? Currency);

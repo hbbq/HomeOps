@@ -46,6 +46,7 @@ let contextualLayout;
 let printerActive;
 let waitingSessions;
 let vacuumPanel;
+let fableReset;
 let mapRequests = 0;
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
@@ -75,7 +76,14 @@ const server = createServer(async (req, res) => {
     mapRequests++;
     return res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "no-store" }).end(vacuumMap);
   }
-  if (path === "/api/operations/claude-capacity") return json({ source: { status: "disabled" } });
+  if (path === "/api/operations/claude-capacity") {
+    if (!fableReset) return json({ source: { status: "disabled" } });
+    const now = Date.now();
+    const window = { id: "seven_day_fable", modelScope: "Fable", usedPercent: 0, remainingPercent: 100,
+      windowMinutes: 10080, resetsAt: stamp(fableReset), status: "active" };
+    return json({ source: { status: "ready", lastObservationAt: stamp(now), data: { windows: [window],
+      history: [{ windowId: window.id, usedPercent: 0, timestamp: stamp(now), resetsAt: window.resetsAt, segment: 0 }] } } });
+  }
   if (path === "/render-heartbeat" && req.method === "POST") {
     let body = "";
     for await (const chunk of req) body += chunk;
@@ -261,6 +269,24 @@ try {
         awaitPromise: true, returnByValue: true,
       });
       assert.deepEqual(weather.result.value, [], "All 27 weather paths and the fallback draw within the SVG viewBox");
+      contextualLayout = "b";
+      fableReset = Date.now() + 2 * 86400_000;
+      const withFable = await until(async () => {
+        const layout = await inspect();
+        return layout?.fable && layout.contextualLayout === "b" && layout;
+      }, "Fable occupies a separate quota panel alongside the contextual panel");
+      assert.equal(withFable.panelCount, 9);
+      assert.ok(withFable.panelsFit);
+      assert.deepEqual(withFable.fable, { percent: "100%", hasReset: true, chart: true, fits: true });
+      await until(() => heartbeat?.panels === 9 && heartbeat.scopedQuotaPanels === 1 && heartbeat.contextualPanels === 1,
+        "receiver heartbeat counts both additional panels");
+      fableReset = Date.now() - 1;
+      contextualLayout = initialContextualLayout;
+      await until(async () => {
+        const layout = await inspect();
+        return !layout?.fable && layout?.panelCount === 8 && layout.contextualLayout === initialContextualLayout;
+      }, "expired Fable panel disappears");
+      fableReset = null;
       await verifyContextualPanels(inspect, call, baseline);
       await verifyVacuumPanel(inspect, call, baseline);
     }
@@ -568,6 +594,7 @@ function readLayout(receiver) {
   const contains = (outer, inner) => inner.top + tolerance >= outer.top && inner.left + tolerance >= outer.left &&
     inner.right <= outer.right + tolerance && inner.bottom <= outer.bottom + tolerance;
   const clipped = node => node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight;
+  const fable = doc.querySelector("#claude-fable:not([hidden])");
   const rows = Array.from(panel?.querySelectorAll(".codex-waiting-row") ?? []).filter(shown);
   const map = panel?.querySelector(".vacuum-map");
   const image = map?.querySelector(".vacuum-map-image");
@@ -628,6 +655,13 @@ function readLayout(receiver) {
     inputVisible: inputStyle.visibility === "visible", inputColor: inputStyle.color,
     positions, noOverlap, boardWidth: board.offsetWidth, boardHeight: board.offsetHeight,
     panelCount: elements.length, panelsFit,
+    fable: fable && {
+      percent: fable.querySelector(".capacity-percent").textContent,
+      hasReset: fable.querySelector(".capacity-reset").dataset.known === "true",
+      chart: Boolean(fable.querySelector(".capacity-plot .ow-teal")),
+      fits: Array.from(fable.querySelectorAll(".capacity-values > *, .capacity-plot"), node =>
+        contains(rect(fable.querySelector(".capacity-body")), rect(node))).every(Boolean),
+    },
     contextualLayout: board.dataset.contextualLayout ?? null, contextual,
     headerHeight: doc.querySelector(".status-bar").offsetHeight,
     fonts: ["#clock", "#indoor strong", ".codex-monitor-count strong"].map(selector => style(doc.querySelector(selector)).fontSize),

@@ -1,7 +1,7 @@
 import { el, num } from "../hybrid/ui.js";
 import { mountContextualPanels } from "./contextual.js";
 import { quotaCountdown, quotaMeter, quotaReference, quotaTone, quotaWindowChart } from "../overview/widgets-ai.js";
-import { claudeQuotaView } from "../overview/widgets-capacity-c2.js";
+import { claudeQuotaView, visibleClaudeModelWindows } from "../overview/widgets-capacity-c2.js";
 import { linePlot } from "../overview/widgets-charts.js";
 import { count, money, notKnown, rows, tokenCount, valid, wakaDuration } from "../overview/widgets-ui.js";
 
@@ -62,7 +62,7 @@ export function renderWeatherSymbol(element, code) {
   if (symbol) element.dataset.weatherCode = String(code);
   else delete element.dataset.weatherCode;
 }
-const capacityPanelIds = ["codex-capacity", "claude-short", "claude-long"];
+const capacityPanelIds = ["codex-capacity", "claude-short", "claude-long", "claude-fable"];
 const spentPeriods = [["7 days", "lastSevenDays"], ["30 days", "lastThirtyDays"], ["Month", "monthToDate"]];
 const fresh = value => value !== "stale";
 const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -383,6 +383,7 @@ function pollFeed(url, validate, onChange) {
 
 function run(board) {
   const clock = document.getElementById("clock");
+  const fablePanel = document.getElementById("claude-fable");
   let overview = null;
   let claude = null;
   let connected = null;
@@ -408,8 +409,12 @@ function run(board) {
     const claudeEnvelope = staleEnvelope(claude?.source, claudeConnected);
     const weeklyCodex = rows(codex?.data?.windows).find(window => window.windowMinutes === 10_080);
     const windows = rows(claudeEnvelope?.data?.windows);
+    const fable = visibleClaudeModelWindows(claudeEnvelope, now).find(window => window.id === "seven_day_fable");
     capacities = [[codex, weeklyCodex], [claudeEnvelope, windows.find(window => window.id === "five_hour")],
       [claudeEnvelope, windows.find(window => window.id === "seven_day")]];
+    fablePanel.hidden = !fable;
+    fablePanel.parentElement.toggleAttribute("data-scoped-quota-visible", Boolean(fable));
+    if (fable) capacities.push([claudeEnvelope, fable]);
     capacities.forEach(([envelope, limit], index) => drawPanel(capacityPanelIds[index], panel =>
       renderCapacity(panel, envelope, limit, now, index === 0 ? "codex" : "claude")));
     renderCredits(codex, claudeEnvelope);
@@ -431,6 +436,7 @@ function run(board) {
     clock.dateTime = new Date(now).toISOString();
     renderCodexMonitor(overview?.codexMonitor, now);
     updateContextualPanels(overview, connected, now);
+    if (!fablePanel.hidden && Date.parse(capacities.at(-1)[1].resetsAt) <= now) drawCapacity();
     capacities.forEach(([envelope, limit], index) => {
       const panel = document.getElementById(capacityPanelIds[index]);
       if (panel.dataset.failed !== "true") drawPanel(panel.id, node => updateReset(node, envelope, limit, now));

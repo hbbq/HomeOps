@@ -69,13 +69,15 @@ public sealed class C2DisplayProjectionTests
     }
 
     [Fact]
-    public void ClaudeKeepsTheTwoC2MetersAndExcludesDiagnostics()
+    public void ClaudeKeepsOverallAndModelMetersAndExcludesDiagnostics()
     {
         var history = Enumerable.Range(0, 200).Select(index => new ClaudeCapacityPoint(
             Now.AddMinutes(index - 200), "five_hour", 10m, Now.AddHours(1), Now.AddHours(-2), 3)).ToArray();
         var window = new ClaudeCapacityWindow("five_hour", "Unused label", 10m, 90m, 300, Now.AddHours(1), "active");
         var data = new ClaudeCapacityData([window, window with { Id = "seven_day", WindowMinutes = 10080 },
-            window with { Id = "unneeded-meter" }], [.. history, history[0] with { WindowId = "unneeded-meter" }],
+            window with { Id = "seven_day_fable", WindowMinutes = 10080 },
+            window with { Id = "unneeded-meter" }], [.. history,
+            history[0] with { WindowId = "seven_day_fable" }, history[0] with { WindowId = "unneeded-meter" }],
             new(true, 150, 500, 30, "USD"), "raw-freshness-marker");
         var snapshot = new ClaudeCapacitySnapshot(Source(data), new("raw-auth-diagnostic", Now, true, true));
 
@@ -87,12 +89,18 @@ public sealed class C2DisplayProjectionTests
         var retained = projected.GetProperty("history");
 
         Assert.Equal("ready", source.GetProperty("status").GetString());
-        Assert.Equal(2, projected.GetProperty("windows").GetArrayLength());
-        Assert.Equal(90m, projected.GetProperty("windows")[0].GetProperty("remainingPercent").GetDecimal());
-        Assert.Equal(128, retained.GetArrayLength());
+        var windows = projected.GetProperty("windows");
+        Assert.Equal(3, windows.GetArrayLength());
+        Assert.Equal(90m, windows[0].GetProperty("remainingPercent").GetDecimal());
+        Assert.Equal("seven_day_fable", windows[2].GetProperty("id").GetString());
+        Assert.Equal("Fable", windows[2].GetProperty("modelScope").GetString());
+        Assert.Equal(Now.AddHours(1), windows[2].GetProperty("resetsAt").GetDateTimeOffset());
+        Assert.Equal(129, retained.GetArrayLength());
         Assert.Equal(3, retained[0].GetProperty("segment").GetInt32());
+        Assert.Equal("seven_day_fable", retained[128].GetProperty("windowId").GetString());
         Assert.Equal(150, projected.GetProperty("extraUsage").GetProperty("usedMinorUnits").GetInt64());
         Assert.DoesNotContain("unneeded-meter", text);
+        Assert.DoesNotContain("Unused label", text);
         Assert.DoesNotContain("raw-freshness-marker", text);
         Assert.DoesNotContain("raw-auth-diagnostic", text);
         Assert.DoesNotContain("diagnostics", text);

@@ -29,6 +29,10 @@
 #board[data-contextual-layout="b"] .capacity-row { grid-area: 2 / 1; }
 #board[data-contextual-layout="b"] .activity-row { grid-area: 3 / 1; }
 #board[data-contextual-layout="b"] .contextual-host { grid-area: 2 / 2 / span 2; }
+#board[data-contextual-layout="b"] [data-scoped-quota-visible] .capacity-panel { padding-inline: 16px; }
+#board[data-contextual-layout="b"] [data-scoped-quota-visible] h2 { font-size: 24px; }
+#board[data-contextual-layout="b"] [data-scoped-quota-visible] .capacity-percent { font-size: 68px; }
+#board[data-contextual-layout="b"] [data-scoped-quota-visible] .capacity-reset { font-size: 22px; }
 #board[data-contextual-layout="b"] .activity-panel { padding-right: 16px; padding-left: 16px; }
 #board[data-contextual-layout="b"] .activity-panel .pair { gap: 7px; font-size: 31px; }
 #board[data-contextual-layout="b"] .commit-summary .pair { gap: 4px; font-size: 25px; }

@@ -141,9 +141,10 @@ internal sealed class PhysicalDisplayRequests(
             return;
         }
 
-        var allowExtraPanel = profile == PhysicalDisplayProfile.DeveloperOverview && contextualLayout is "b" or "c";
-        response.StatusCode = report is null || !report.IsValid(profile.Panels, allowExtraPanel) ||
-            report.DeveloperTopbar is not null && profile != PhysicalDisplayProfile.DeveloperOverview ? StatusCodes.Status400BadRequest :
+        var developerOverview = profile == PhysicalDisplayProfile.DeveloperOverview;
+        var allowExtraPanel = developerOverview && contextualLayout is "b" or "c";
+        response.StatusCode = report is null || !report.IsValid(profile.Panels, allowExtraPanel, developerOverview) ||
+            report.DeveloperTopbar is not null && !developerOverview ? StatusCodes.Status400BadRequest :
             health.ObserveRender(report) ? StatusCodes.Status204NoContent : StatusCodes.Status409Conflict;
     }
 

@@ -83,12 +83,14 @@ internal static class C2DisplayProjection
 
     private static object ClaudeCapacity(ClaudeCapacityData data, DateTimeOffset? observation)
     {
-        var windows = data.Windows.Where(window => ClaudeWindows.Contains(window.Id)).DistinctBy(window => window.Id).ToArray();
+        var windows = data.Windows.Where(window => ClaudeWindows.Contains(window.Id) || window.ModelScope is not null)
+            .DistinctBy(window => window.Id).ToArray();
         return new
         {
             windows = windows.Select(window => new
             {
-                window.Id, window.UsedPercent, window.RemainingPercent, window.WindowMinutes, window.ResetsAt, window.Status
+                window.Id, window.UsedPercent, window.RemainingPercent, window.WindowMinutes, window.ResetsAt, window.Status,
+                window.ModelScope
             }),
             history = windows.SelectMany(window => Sample(data.History.Where(point =>
                     point.WindowId == window.Id && point.Timestamp <= observation &&

@@ -191,6 +191,21 @@ public sealed class PhysicalDisplayDeliveryTests
         }
     }
 
+    [Theory]
+    [InlineData("developer-overview", null, 8, 1, false, 204)]
+    [InlineData("developer-overview", "c", 9, 1, true, 204)]
+    [InlineData("developer-overview", "c", 8, 1, true, 400)]
+    [InlineData("developer-overview", "c", 9, 2, false, 400)]
+    [InlineData("overview-c2", null, 11, 1, false, 400)]
+    public async Task ScopedQuotaPanelIsCountedIndependentlyOfContextualPanel(
+        string profile, string? layout, int panels, int quotaPanels, bool contextual, int expected)
+    {
+        var fixture = new Fixture(profile, layout);
+        var report = Heartbeat.Replace("\"panels\":10",
+            $"\"panels\":{panels},\"scopedQuotaPanels\":{quotaPanels}" + (contextual ? ",\"contextualPanels\":1" : ""));
+        Assert.Equal(expected, (await fixture.Report(report)).Response.StatusCode);
+    }
+
     [Fact]
     public async Task ContextualThumbnailRequiresAnEnabledDeveloperLayoutAndExactCachedToken()
     {

@@ -189,8 +189,8 @@ internal sealed class ClaudeCapacityHistory
     private static bool SameBoundary(DateTimeOffset? left, DateTimeOffset? right) =>
         left == right || left is { } a && right is { } b && (a - b).Duration() <= ResetTolerance;
 
-    private static bool IsWindowId(string? id) => id is "five_hour" or "seven_day" or "seven_day_opus" or
-        "seven_day_sonnet" or "seven_day_fable" or "seven_day_haiku" or "seven_day_oauth_apps";
+    private static bool IsWindowId(string? id) => id is "five_hour" or "seven_day" or "seven_day_oauth_apps" ||
+        ClaudeCapacityClient.ModelScope(id) is not null;
 
     private static bool ValidStoredPoint(ClaudeCapacityPoint? point, DateTimeOffset cutoff, DateTimeOffset latest) =>
         point is not null && IsWindowId(point.WindowId) && point.Timestamp >= cutoff && point.Timestamp <= latest &&

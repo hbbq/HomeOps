@@ -84,7 +84,8 @@ h2, figure, p { margin: 0; }
 
 .capacity-row, .capacity-panels, .activity-row, .panel, .capacity-body { display: grid; min-height: 0; min-width: 0; }
 .capacity-row { grid-template-rows: minmax(0, 1fr) 48px; gap: 10px; }
-.capacity-panels { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.capacity-panels { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 14px; }
+.capacity-panel[hidden] { display: none; }
 .activity-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .panel { padding: 18px 22px 20px; }
 .panel-header { height: 40px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }

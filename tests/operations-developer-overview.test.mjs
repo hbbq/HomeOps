@@ -4,6 +4,7 @@ import { barScale, capacitySummary, codexMonitorCounts, costCurrency, isOverview
   from "../src/HomeOps.Api/wwwroot/operations/developer-overview/app.js";
 
 import { activeContextualPanels, printerCalibration, printerForecasts } from "../src/HomeOps.Api/wwwroot/operations/developer-overview/contextual.js";
+import { visibleClaudeModelWindows } from "../src/HomeOps.Api/wwwroot/operations/overview/widgets-capacity-c2.js";
 
 const now = Date.parse("2026-12-03T10:00:00Z");
 
@@ -79,6 +80,22 @@ test("capacity preserves zero, declines unreported resets, and rejects an expire
     { remaining: 70, reset: null, state: "Partial" });
   assert.deepEqual(capacitySummary(envelope, { remainingPercent: 30, resetsAt: "2026-12-03T09:00:00Z" }, now),
     { remaining: null, reset: null, state: "Expired" });
+});
+
+test("model quotas preserve confirmed zero and omit missing, invalid and expired readings", () => {
+  const reset = now + 60_000;
+  const meter = { modelScope: "Fable", remainingPercent: 0, resetsAt: new Date(reset).toISOString(), status: "active" };
+  const envelope = { data: { windows: [
+    { ...meter, modelScope: null },
+    { ...meter, modelScope: "Haiku", remainingPercent: null },
+    { ...meter, modelScope: "Sonnet", resetsAt: null },
+    meter,
+  ] } };
+  assert.deepEqual(visibleClaudeModelWindows(envelope, now), [meter]);
+  assert.deepEqual(visibleClaudeModelWindows({ ...envelope, freshness: "stale" }, now), [meter]);
+  assert.deepEqual(visibleClaudeModelWindows(envelope, reset), []);
+  assert.deepEqual(visibleClaudeModelWindows({ ...envelope, status: "disabled" }, now), []);
+  assert.deepEqual(visibleClaudeModelWindows(null, now), []);
 });
 
 test("bar scale includes signed adjustments and distinguishes all-zero history from no data", () => {

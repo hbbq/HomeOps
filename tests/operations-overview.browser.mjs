@@ -481,6 +481,18 @@ async function compareLiveAliases(origin, devtools) {
       document.querySelector('#board[data-profile=overview-c2] [data-connection=online]') !== null`));
     assert.deepEqual(await page.evaluate(rendered), current);
     assert.deepEqual(await page.evaluate("window.qaEpisodes"), episodes);
+    const claude = await fetch(origin + claudeEndpoint);
+    if (claude.ok) {
+      const { source } = await claude.json();
+      const now = Date.now();
+      const fable = source?.data?.windows?.find(window => window.id === "seven_day_fable" &&
+        Number.isFinite(window.remainingPercent) && Date.parse(window.resetsAt) > now &&
+        !["inactive", "unavailable", "expired"].includes(window.status));
+      if (fable) {
+        await assertFableVisible();
+        console.log("The live /operations/overview AI Capacity widget includes Fable.");
+      }
+    }
     await inspect("main", "live");
     console.log("Live primary/overview-c2 tabs and primary reload matched", episodes.length, "server episodes.");
   } finally {
@@ -500,6 +512,27 @@ function capacityWindows() {
     reference: node.querySelector('.ow-chart-line.ow-quota-pace')?.getAttribute('d') ?? null,
     marker: Boolean(node.querySelector('.ow-chart-now')),
   }))`);
+}
+
+async function assertFableVisible() {
+  const fable = await eventually(() => page.evaluate(`(() => {
+    const section = document.querySelector('[data-widget="aiCapacity"] [data-capacity-window="seven_day_fable"]');
+    if (!section) return null;
+    const heading = section.querySelector(".c2-window-name");
+    const panel = section.closest(".panel").getBoundingClientRect();
+    const bounds = section.getBoundingClientRect();
+    const meta = section.querySelector(".c2-window-meta");
+    return {
+      label: heading.textContent, remaining: section.querySelector(".c2-percentage").textContent,
+      reset: section.querySelector(".c2-reset strong").textContent,
+      fits: bounds.width > 0 && bounds.height > 0 && bounds.right <= panel.right &&
+        bounds.bottom <= panel.bottom && meta.scrollWidth <= meta.clientWidth + 1,
+    };
+  })()`));
+  assert.match(fable.label, /Fable/);
+  assert.match(fable.remaining, /\d+\s*%/);
+  assert.match(fable.reset, /\d/);
+  assert.equal(fable.fits, true);
 }
 
 async function assertClaudeUnavailable() {
@@ -541,20 +574,23 @@ async function verifyC2(origin, stressed) {
   await inspect("c2", "disabled");
 
   claudeState = claudeFixture(state, "ready");
-  await open(origin, "c2");
+  await openProfile(page, origin, "/operations/overview", "overview-c2");
   const ready = await eventually(async () => {
     const rows = await capacityWindows();
     return rows?.some(row => row.id === "five_hour" && row.state === "ready") && rows;
   });
-  assert.deepEqual(ready.map(row => row.id), ["codex", "five_hour", "seven_day"]);
-  const [codex, short, weekly] = ready;
+  assert.deepEqual(ready.map(row => row.id), ["codex", "five_hour", "seven_day", "seven_day_fable"]);
+  const [codex, short, weekly, fable] = ready;
   assert.match(short.percent, /61\s*%/);
   assert.match(weekly.percent, /73\s*%/);
   assert.equal(short.dots, 1, "One observed point cannot become a historical line.");
   assert.deepEqual(short.paths, []);
   assert.equal(weekly.paths.length, 1);
-  assert.equal(new Set(ready.map(row => JSON.stringify(row.axis))).size, 3);
+  assert.match(fable.percent, /99\s*%/);
+  assert.equal(fable.dots, 1);
+  assert.equal(new Set(ready.map(row => JSON.stringify(row.axis))).size, 4);
   assert.ok(ready.every(row => row.axis.length === 2 && row.reference && row.marker));
+  await assertFableVisible();
   assert.ok(await page.evaluate(`(() => {
     const value = document.querySelector('.c2-claude-credits')?.textContent ?? '';
     return value.includes('EUR') && /1[,.]23/.test(value) && /12[,.]5/.test(value) &&
@@ -668,12 +704,18 @@ function claudeFixture(snapshot, scenario) {
   if (scenario === "inactive") Object.assign(short, { usedPercent: null, remainingPercent: null, resetsAt: null, status: "inactive" });
   if (scenario === "partial") Object.assign(short, { resetsAt: null, status: "reported" });
   const history = [point(week, 30, 23), point(week, 15, 27)];
+  const windows = [short, week];
+  if (scenario === "ready") {
+    const fable = { ...window("seven_day_fable", "Fable", 10080, 1, now + 3 * 86_400_000), modelScope: "Fable" };
+    windows.push(fable);
+    history.push(point(fable, 10, 1));
+  }
   if (scenario === "gap") history.push(point(short, 70, 21), point(short, 55, 24), point(short, 25, 35, 1), point(short, 10, 39, 1));
   else if (scenario !== "inactive") history.push(point(short, 15, 39));
   return { source: {
     status: scenario === "stale" ? "stale" : "ready",
     availability: "online", freshness: scenario === "stale" ? "stale" : "fresh", lastObservationAt: iso(now),
-    data: { windows: [short, week], history,
+    data: { windows, history,
       extraUsage: { isEnabled: true, usedMinorUnits: 123, limitMinorUnits: 999, utilizationPercent: 12.5, currency: "EUR" },
       freshnessEvidence: "liveScopedArray" },
   }, diagnostics: {} };

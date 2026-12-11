@@ -24,14 +24,16 @@ internal sealed class ClaudeCapacityClient(IOptions<OperationsOptions> settings,
         "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "WINDIR"
     };
 
-    private static readonly (string Id, string Label, string? ProviderLabel)[] ScopedWindows =
+    private static readonly (string Id, string Label)[] ModelWindows =
     [
-        ("seven_day_opus", "Opus", "Opus"),
-        ("seven_day_sonnet", "Sonnet", "Sonnet"),
-        ("seven_day_fable", "Fable", "Fable"),
-        ("seven_day_haiku", "Haiku", "Haiku"),
-        ("seven_day_oauth_apps", "Claude integrated apps", null)
+        ("seven_day_opus", "Opus"),
+        ("seven_day_sonnet", "Sonnet"),
+        ("seven_day_fable", "Fable"),
+        ("seven_day_haiku", "Haiku")
     ];
+
+    internal static string? ModelScope(string? windowId) =>
+        Array.Find(ModelWindows, window => window.Id == windowId).Label;
 
     private readonly ClaudeCapacityOptions _options = settings.Value.ClaudeCapacity;
 
@@ -319,20 +321,18 @@ internal sealed class ClaudeCapacityClient(IOptions<OperationsOptions> settings,
             ReadWindow(Property(usage, "five_hour"), "five_hour", "Five hours", 300, now),
             ReadWindow(Property(usage, "seven_day"), "seven_day", "Seven days", 10080, now)
         };
-        foreach (var (id, label, providerLabel) in ScopedWindows)
+        foreach (var (id, label) in ModelWindows)
         {
-            var meter = Property(usage, id);
-            if (providerLabel is not null)
-            {
-                var reported = scoped.EnumerateArray().FirstOrDefault(item =>
-                    string.Equals(Text(item, "display_name"), providerLabel, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(Text(item, "display_name"), "Claude " + providerLabel, StringComparison.OrdinalIgnoreCase));
-                if (reported.ValueKind == JsonValueKind.Object)
-                    meter = reported;
-            }
+            var reported = scoped.EnumerateArray().FirstOrDefault(item =>
+                string.Equals(Text(item, "display_name"), label, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(Text(item, "display_name"), "Claude " + label, StringComparison.OrdinalIgnoreCase));
+            var meter = reported.ValueKind == JsonValueKind.Object ? reported : Property(usage, id);
             if (meter.ValueKind == JsonValueKind.Object)
                 windows.Add(ReadWindow(meter, id, label, 10080, now));
         }
+        var apps = Property(usage, "seven_day_oauth_apps");
+        if (apps.ValueKind == JsonValueKind.Object)
+            windows.Add(ReadWindow(apps, "seven_day_oauth_apps", "Claude integrated apps", 10080, now));
 
         var extra = Property(usage, "extra_usage");
         var currency = Text(extra, "currency");

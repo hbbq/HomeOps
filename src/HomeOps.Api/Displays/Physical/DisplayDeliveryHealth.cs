@@ -6,14 +6,16 @@ internal sealed record RenderHeartbeat(
     string DocumentId, int Sequence, int ViewportWidth, int ViewportHeight,
     int DocumentHeight, int Panels, int FailedWidgets, string? LaunchId = null, RenderFrameMetrics? Fit = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ContextualPanels = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DeveloperTopbarRender? DeveloperTopbar = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DeveloperTopbarRender? DeveloperTopbar = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ScopedQuotaPanels = null)
 {
-    internal bool IsValid(int expectedPanels, bool allowExtraPanel = false) =>
+    internal bool IsValid(int expectedPanels, bool allowExtraPanel = false, bool allowScopedQuotaPanel = false) =>
         IsId(DocumentId) && (LaunchId is null || IsId(LaunchId)) &&
         Sequence > 0 && ViewportWidth is > 0 and <= 8192 && ViewportHeight is > 0 and <= 8192 &&
         DocumentHeight is > 0 and <= 32_768 &&
-        (ContextualPanels is null && Panels == expectedPanels ||
-            allowExtraPanel && ContextualPanels == 1 && Panels == expectedPanels + 1) &&
+        (ContextualPanels is null || allowExtraPanel && ContextualPanels == 1) &&
+        (ScopedQuotaPanels is null || allowScopedQuotaPanel && ScopedQuotaPanels == 1) &&
+        Panels == expectedPanels + (ContextualPanels ?? 0) + (ScopedQuotaPanels ?? 0) &&
         FailedWidgets >= 0 && FailedWidgets <= Panels &&
         (Fit is null || Fit.IsValid()) && (DeveloperTopbar is null || DeveloperTopbar.IsValid());
 
