@@ -104,7 +104,8 @@ internal sealed class RoborockOperationsSource(
             var reply = await _cloud!.ExchangeAsync("map", reference, MaxMapReply, timeout.Token);
             var now = clock.GetUtcNow();
             if (reply.MapPng is null ||
-                !maps.Store(Convert.FromBase64String(reply.MapPng), run, now, MapFreshFor, reply.MapGeometry))
+                !maps.Store(Convert.FromBase64String(reply.MapPng), run, now, MapFreshFor,
+                    _options.LabelRoom(reply.MapGeometry)))
             {
                 ScheduleMapRetry(reply, "image-unavailable");
                 return;
@@ -131,6 +132,10 @@ internal sealed class RoborockOperationsSource(
         _mapFailures = Math.Min(5, _mapFailures + 1);
         var retryBase = fallback == "reference-unavailable" ? MapInterval.TotalSeconds : Math.Max(60, MapInterval.TotalSeconds);
         var backoff = retryBase * (1 << _mapFailures);
+        // The S5 can answer "retry" before a map is available. This is a local
+        // lookup, so resume polling without waiting for the cloud failure backoff.
+        if (reply?.Error == "map_unavailable" && fallback == "reference-unavailable")
+            backoff = Math.Min(backoff, Math.Max(60, MapInterval.TotalSeconds));
         if (reason == "authentication-required")
             backoff = Math.Max(backoff, 900);
         if (reason == "throttled")
@@ -161,4 +166,24 @@ internal sealed class RoborockOptions : OperationsSourceOptions
     public int IdleIntervalSeconds { get; set; } = 20;
     public bool MapEnabled { get; set; } = true;
     public int MapIntervalSeconds { get; set; } = 90;
+    public Dictionary<int, string> RoomNames { get; set; } = [];
+    public RoborockRoomZone[] RoomZones { get; set; } = [];
+
+    internal RoborockMapGeometry? LabelRoom(RoborockMapGeometry? geometry)
+    {
+        if (geometry is null)
+            return null;
+
+        var point = geometry.Robot;
+        var zone = RoomZones.FirstOrDefault(z => !string.IsNullOrWhiteSpace(z.Name)
+            && point.X >= z.X && point.X < z.X + z.Width
+            && point.Y >= z.Y && point.Y < z.Y + z.Height);
+        var label = zone?.Name.Trim();
+        if (label is null && geometry.RoomId is int id)
+            label = RoomNames.TryGetValue(id, out var name) && !string.IsNullOrWhiteSpace(name)
+                ? name.Trim() : $"Room {id}";
+        return geometry with { RoomLabel = label };
+    }
 }
+
+internal sealed record RoborockRoomZone(string Name, double X, double Y, double Width, double Height);

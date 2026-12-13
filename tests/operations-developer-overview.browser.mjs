@@ -473,6 +473,7 @@ async function verifyVacuumPanel(inspect, call, baseline) {
 
   const geometry = {
     image: { x: 0, y: 0, width: 520, height: 320 },
+    roomLabel: "Vardagsrum, matsalsdel",
     robot: { x: 189, y: 100 },
     room: { x: 22, y: 28, width: 201, height: 123 },
     recentPath: { x: 88, y: 90, width: 103, height: 134 },
@@ -481,8 +482,15 @@ async function verifyVacuumPanel(inspect, call, baseline) {
   change({ map: { ...map, run: 1, geometry } });
   const focused = await showVacuum("adaptive Roborock canvas paints a cached image", vacuum => vacuum.focused);
   assert.equal(focused.vacuum.image, null);
+  assert.ok(focused.vacuum.frame.height >= focused.bounds.height * 0.85);
+  assert.ok(focused.vacuum.frame.left > focused.vacuum.readings.right);
+  assert.match(focused.vacuum.caption, /^Vardagsrum, matsalsdel/);
   assert.equal(mapRequests, requestsBeforeFocus, "Geometry on an existing cache key does not reload the image");
   await screenshot("focused");
+  change({ map: { ...map, run: 1, geometry, freshUntil: stamp(now - 1000) } });
+  const lastKnown = await showVacuum("stale map retains the last known room", vacuum => vacuum.mapFreshness === "stale");
+  assert.match(lastKnown.vacuum.caption, /^Vardagsrum, matsalsdelLast known · \d+ s ago$/);
+  await screenshot("last-known");
   change({ map: { ...map, run: 1, geometry: { ...geometry, robot: null } } });
   await showVacuum("Roborock falls back to the full map without a valid robot position", vacuum =>
     vacuum.image === vacuumMapPath && !vacuum.focused);
@@ -601,7 +609,7 @@ function readLayout(receiver) {
   const viewport = map?.querySelector(".vacuum-map-viewport");
   const placeholder = map?.querySelector(".vacuum-map-frame span");
   const error = panel?.querySelector(".vacuum-error");
-  const vacuumFields = Array.from(panel?.querySelectorAll(".vacuum-header > *, .vacuum-map, .vacuum-map-caption, .vacuum-metric > *, .vacuum-error") ?? [])
+  const vacuumFields = Array.from(panel?.querySelectorAll(".vacuum-header > *, .vacuum-map-frame, .vacuum-map-caption, .vacuum-room, .vacuum-metric > *, .vacuum-error") ?? [])
     .filter(shown);
   const contextual = {
     kind: panel?.dataset.contextualKind ?? null,
@@ -613,6 +621,8 @@ function readLayout(receiver) {
     page: panel?.querySelector(".codex-waiting-page")?.textContent,
     bounds: panel ? rect(panel).toJSON() : null,
     vacuum: map ? {
+      frame: rect(map.querySelector(".vacuum-map-frame")).toJSON(),
+      readings: rect(panel.querySelector(".vacuum-readings")).toJSON(),
       state: panel.querySelector(".vacuum-state").textContent,
       observation: panel.querySelector(".vacuum-observation").textContent,
       metrics: Array.from(panel.querySelectorAll(".vacuum-metric"), metric =>

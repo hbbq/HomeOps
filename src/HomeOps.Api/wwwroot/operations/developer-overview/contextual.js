@@ -391,7 +391,9 @@ function ageLabel(observedAt, now) {
 function createVacuumMap(viewportState) {
   const placeholder = el("span", "", "Map unavailable");
   const frame = el("div", "vacuum-map-frame", placeholder);
-  const caption = el("figcaption", "vacuum-map-caption");
+  const room = el("strong", "vacuum-room");
+  const updated = el("span", "");
+  const caption = el("figcaption", "vacuum-map-caption", room, updated);
   const figure = el("figure", "vacuum-map", frame, caption);
   const viewport = createVacuumViewport(viewportState);
   let latest;
@@ -408,7 +410,9 @@ function createVacuumMap(viewportState) {
     caption.hidden = !displayed;
     if (displayed) {
       const age = ageLabel(displayed.fetchedAt, now);
-      caption.textContent = freshness === "stale" ? "Map stale · " + age : "Map updated " + age;
+      room.textContent = text(displayed.geometry?.roomLabel);
+      updated.textContent = freshness === "fresh" ? "Map updated " + age
+        : (room.textContent ? "Last known · " : "Map stale · ") + age;
     }
   }
 

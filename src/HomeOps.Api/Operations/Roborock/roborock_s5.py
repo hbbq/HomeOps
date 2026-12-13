@@ -332,10 +332,23 @@ def render_map(compressed):
     from vacuum_map_parser_base.config.size import Size, Sizes
     from vacuum_map_parser_roborock.map_data_parser import RoborockMapDataParser
 
-    palette = ColorsPalette({SupportedColor.MAP_OUTSIDE: (0, 0, 0, 0)})
+    floors = [(48, 65, 78), (60, 74, 84), (49, 72, 74), (62, 67, 82)]
+    palette = ColorsPalette({
+        SupportedColor.MAP_OUTSIDE: (0, 0, 0, 0),
+        SupportedColor.MAP_INSIDE: floors[0],
+        SupportedColor.MAP_WALL: (117, 137, 151),
+        SupportedColor.SCAN: (100, 118, 130),
+        SupportedColor.CARPETS: (72, 88, 98),
+        SupportedColor.CLEANED_AREA: (126, 158, 168, 60),
+        SupportedColor.ZONES: (133, 162, 184, 55),
+        SupportedColor.ZONES_OUTLINE: (132, 157, 176),
+        SupportedColor.PATH: (255, 222, 125),
+        SupportedColor.ROBO: (102, 240, 255),
+        SupportedColor.ROBO_OUTLINE: (16, 25, 35),
+    }, room_colors={key: floors[int(key) % len(floors)] for key in ColorsPalette.ROOM_COLORS})
     layers = [Drawable.PATH, Drawable.CHARGER, Drawable.CLEANED_AREA, Drawable.NO_GO_AREAS,
               Drawable.NO_MOPPING_AREAS, Drawable.VIRTUAL_WALLS, Drawable.ZONES]
-    parser = RoborockMapDataParser(palette, Sizes({Size.PATH_WIDTH: 2}), layers, ImageConfig(scale=MAP_SCALE), [])
+    parser = RoborockMapDataParser(palette, Sizes({Size.PATH_WIDTH: 3}), layers, ImageConfig(scale=MAP_SCALE), [])
     try:
         parsed = parser.parse(unpack_map(compressed))
         if parsed.image is None or parsed.image.is_empty:
@@ -349,7 +362,7 @@ def render_map(compressed):
             radius = 5
             ImageDraw.Draw(image).ellipse(
                 (point.x - radius, point.y - radius, point.x + radius, point.y + radius),
-                fill="white", outline="black",
+                fill=palette.get_color(SupportedColor.ROBO), outline=palette.get_color(SupportedColor.ROBO_OUTLINE),
             )
         bounds = image.getchannel("A").getbbox()
         if bounds is None:

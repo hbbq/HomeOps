@@ -455,6 +455,9 @@
 .vacuum-map-image { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
 .vacuum-map-viewport { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; }
 .vacuum-map-caption { color: var(--muted); font-size: 17px; }
+.vacuum-map-caption:not([hidden]) { display: flex; align-items: baseline; gap: 1em; white-space: nowrap; }
+.vacuum-room { color: var(--vacuum-accent); font-size: 1.15em; overflow: hidden; text-overflow: ellipsis; }
+.vacuum-room:empty { display: none; }
 .vacuum-map[data-freshness="stale"] .vacuum-map-caption { color: var(--warn); }
 .vacuum-readings { align-content: center; gap: 10px; }
 .vacuum-metrics {
@@ -486,20 +489,32 @@
 #board[data-contextual-layout="b"] .vacuum-body { gap: 18px; }
 #board[data-contextual-layout="b"] .vacuum-metric-value { font-size: 32px; }
 #board[data-contextual-layout="b"] .vacuum-metric-value[data-available="false"] { font-size: 21px; }
-#board[data-contextual-layout="c"] .vacuum-panel { padding: 10px 22px 14px; gap: 10px; }
-#board[data-contextual-layout="c"] .vacuum-header { column-gap: 18px; }
+#board[data-contextual-layout="c"] .vacuum-panel {
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 46fr) minmax(0, 54fr);
+  padding: 12px 14px 12px 22px;
+  gap: 8px 26px;
+}
+/* Let the map span the full strip while its caption stays with the readings. */
+#board[data-contextual-layout="c"] .vacuum-body,
+#board[data-contextual-layout="c"] .vacuum-map { display: contents; }
+#board[data-contextual-layout="c"] .vacuum-header { grid-area: 1 / 1; column-gap: 18px; }
 #board[data-contextual-layout="c"] .vacuum-state { font-size: 26px; }
 #board[data-contextual-layout="c"] .vacuum-observation { margin-left: auto; font-size: 20px; }
-#board[data-contextual-layout="c"] .vacuum-body {
-  grid-template: minmax(0, 1fr) / minmax(0, 2fr) minmax(0, 3fr);
-  gap: 24px;
+#board[data-contextual-layout="c"] .vacuum-map-caption {
+  grid-area: 2 / 1;
+  align-self: center;
+  justify-content: space-between;
+  min-width: 0;
+  font-size: 20px;
 }
-#board[data-contextual-layout="c"] .vacuum-map-caption { font-size: 20px; }
-#board[data-contextual-layout="c"] .vacuum-map-frame { font-size: 26px; }
-#board[data-contextual-layout="c"] .vacuum-readings { gap: 16px; }
-#board[data-contextual-layout="c"] .vacuum-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-#board[data-contextual-layout="c"] .vacuum-metric { padding: 13px 10px 14px 0; border-bottom: 1px solid var(--line); }
+#board[data-contextual-layout="c"] .vacuum-room { font-size: 38px; line-height: 1.4; }
+#board[data-contextual-layout="c"] .vacuum-map[data-freshness="fresh"] .vacuum-room { color: var(--ink); }
+.vacuum-map[data-freshness="stale"] .vacuum-room { color: var(--warn); }
+#board[data-contextual-layout="c"] .vacuum-map-frame { grid-area: 1 / 2 / -1; font-size: 26px; }
+#board[data-contextual-layout="c"] .vacuum-readings { grid-area: 3 / 1; gap: 6px; }
+#board[data-contextual-layout="c"] .vacuum-metrics { grid-template-columns: 0.8fr 1.1fr 1.1fr 1fr; gap: 16px; }
+#board[data-contextual-layout="c"] .vacuum-metric { padding: 12px 0 4px; }
 #board[data-contextual-layout="c"] .vacuum-metric dt { font-size: 22px; }
-#board[data-contextual-layout="c"] .vacuum-metric-value { font-size: 38px; }
+#board[data-contextual-layout="c"] .vacuum-metric-value { font-size: 34px; }
 #board[data-contextual-layout="c"] .vacuum-metric-value[data-available="false"] { font-size: 24px; }
 #board[data-contextual-layout="c"] .vacuum-error { font-size: 23px; }

@@ -184,6 +184,24 @@ public sealed class RoborockStateTests
         Assert.Equal(0, state.RunGeneration);
     }
 
+    [Fact]
+    public void LocalZonesOverrideRoomIdsAndAlsoWorkWithoutSegmentation()
+    {
+        var options = new RoborockOptions
+        {
+            RoomNames = { [16] = "Hall" },
+            RoomZones = [new("Kök", 820, -890, 100, 120)]
+        };
+        var map = new RoborockMapGeometry(new(700, -1300, 414, 732), new(820, -890), 16, null, null);
+        Assert.Equal("Kök", options.LabelRoom(map)?.RoomLabel);
+        Assert.Equal("Kök", options.LabelRoom(map with { RoomId = null })?.RoomLabel);
+        var outside = map with { Robot = new(920, -890) };
+        Assert.Equal("Hall", options.LabelRoom(outside)?.RoomLabel);
+        Assert.Equal("Room 17", options.LabelRoom(outside with { RoomId = 17 })?.RoomLabel);
+        Assert.Null(options.LabelRoom(outside with { RoomId = null })?.RoomLabel);
+        Assert.Null(options.LabelRoom(null));
+    }
+
     private static RoborockStatus Status(int code, int seconds, double area, int inCleaning, int? errorCode = 0)
         => new(code, 92, seconds, area, 102, inCleaning, errorCode, "untrusted upstream text");
 }

@@ -27,7 +27,7 @@ internal sealed record RoborockMap(
 
 internal sealed record RoborockMapGeometry(
     RoborockMapRectangle Image, RoborockMapPoint Robot, int? RoomId,
-    RoborockMapRectangle? Room, RoborockMapRectangle? RecentPath);
+    RoborockMapRectangle? Room, RoborockMapRectangle? RecentPath, string? RoomLabel = null);
 
 internal sealed record RoborockMapRectangle(double X, double Y, double Width, double Height);
 internal sealed record RoborockMapPoint(double X, double Y);
