@@ -25,6 +25,7 @@ partial class HomeOpsDbContextModelSnapshot : ModelSnapshot
             entity.Property<DateTimeOffset?>("ContactHistoryScanStartedAt").HasColumnType("datetimeoffset");
             entity.Property<string>("ContactHistoryNextPage").HasColumnType("nvarchar(max)");
             entity.Property<bool>("IsEnabled").ValueGeneratedOnAdd().HasColumnType("bit").HasDefaultValue(true);
+            entity.Property<string>("MobileTelemetryJson").HasColumnType("nvarchar(max)");
             entity.Property<string>("Name").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
             entity.Property<string>("Source").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
             entity.Property<string>("SourceDeviceId").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");

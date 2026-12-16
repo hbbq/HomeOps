@@ -10,5 +10,6 @@ public sealed class Device
     public DateTimeOffset? ContactHistoryCheckedAt { get; set; }
     public DateTimeOffset? ContactHistoryScanStartedAt { get; set; }
     public string? ContactHistoryNextPage { get; set; }
+    public string? MobileTelemetryJson { get; set; }
     public ICollection<MeasurementPoint> MeasurementPoints { get; set; } = [];
 }

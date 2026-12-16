@@ -173,6 +173,7 @@ if (operationsEnabled)
 }
 builder.Services.AddSingleton<MotionHoldScheduleSignal>();
 builder.Services.AddSingleton<MeasurementPersistenceService>();
+builder.Services.AddSingleton<MobileTelemetryStore>();
 builder.Services.AddHostedService<MeasurementIngestionService>();
 builder.Services.AddHostedService<MotionHoldExpirationService>();
 builder.Services.AddEndpointsApiExplorer();
@@ -215,6 +216,7 @@ app.MapGet("/", () => Results.Ok(new ServiceInfoResponse("HomeOps", "v1")))
     .WithTags("Service")
     .Produces<ServiceInfoResponse>();
 app.MapHomeOpsEndpoints();
+app.MapMobileTelemetry();
 app.MapGet("/api/codex/summary", (HttpContext context) =>
 {
     context.Response.Headers.CacheControl = "no-store";

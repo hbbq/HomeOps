@@ -507,6 +507,8 @@ HomeOps publishes from cached Operations readings and the Codex monitor to `http
 
 Change `Operations.Mobile.Push` in `src/HomeOps.Api/appsettings.json` and restart HomeOps to adjust alerts. Set `Operations.Mobile.Enabled` to false to disable publication. Gateway outages leave collection running. HomeOps retries the latest live state and up to an hour of events in memory. Startup never replays history.
 
+Phone reporting is independent of the Operations publisher. BQ Gateway forwards signed device reports to the loopback-only `POST /api/mobile/telemetry`. The first report registers a `bqmobile` device keyed by a hash of the installation fingerprint. Use the existing device and history APIs for battery percentage, charging, battery temperature, free storage (GiB) and battery saver. Local `GET /api/mobile/telemetry` returns the latest snapshot, including observation and receipt times. Missing values are null. Older reports cannot overwrite newer observations. Sensor Lab streams stay on the phone.
+
 ## Adding a widget
 
 1. Reuse an existing bounded projection when possible. Register one `IOperationsSource` per new independent source. Publish optional source times, a bounded typed payload and a meaningful change key.
