@@ -19,6 +19,18 @@ internal sealed class OperationsCollector(
 
     internal OperationsSnapshot OverviewSnapshot() => Snapshot(true);
 
+    // Read just the existing envelopes, including Claude which has a separate overview endpoint.
+    internal (string Key, OperationsSourceSnapshot Sample, TimeSpan StaleAfter, IReadOnlyList<OperationsEvent> Events)[]
+        MobileReadings(DateTimeOffset now)
+    {
+        lock (_publishGate)
+            return _sources.Where(s => s.Options.Enabled && s.Key is U1OperationsSource.SourceKey or
+                    RoborockOperationsSource.SourceKey or "codexCapacity" or ClaudeCapacitySource.SourceKey)
+                .Select(s => (s.Key, Envelope(s, now, true), TimeSpan.FromSeconds(Math.Max(1, s.Options.StaleAfterSeconds)),
+                    _readings.GetValueOrDefault(s.Key)?.Reading?.Events ?? []))
+                .ToArray();
+    }
+
     internal CodexDeveloperSummary DeveloperCodexSummary(DateTimeOffset now) =>
         codexMonitor?.ReadDeveloperSummary(now) ?? CodexDeveloperSummary.Unknown;
 

@@ -19,7 +19,11 @@ internal sealed record RoborockTelemetry(
     int? ErrorCode,
     string? Error,
     DateTimeOffset ObservedAt,
-    RoborockMap? Map = null);
+    RoborockMap? Map = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool? CleaningFinished { get; init; }
+}
 
 internal sealed record RoborockMap(
     string Url, DateTimeOffset FetchedAt, DateTimeOffset FreshUntil,
@@ -112,7 +116,7 @@ internal sealed class RoborockState
             NormalizeSuction(status.FanPowerCode),
             errorCode,
             state == "error" ? NormalizeError(errorCode) : null,
-            observedAt);
+            observedAt) { CleaningFinished = status.InCleaningCode is null ? null : status.InCleaningCode == 0 };
     }
 
     private static string NormalizeState(int stateCode, int? errorCode)

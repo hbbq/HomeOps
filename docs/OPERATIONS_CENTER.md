@@ -501,6 +501,12 @@ try {
 
 The token goes only to the GitHub API origin, and HTTP logging is disabled for this client. Never put the value in a command argument, appsettings, source control or a screenshot. For another deployment profile, provide `Operations__GitHub__ReadToken` through that profile's protected process configuration. The presentation endpoint retains the existing read-only loopback access.
 
+## BQ Mobile
+
+HomeOps publishes from cached Operations readings and the Codex monitor to `http://127.0.0.1:54136/local/`. Codex input requests and completed U1 prints trigger push by default. Active printing and cleaning appear on Overview. Cleaning completions and Codex or Claude quota resets appear silently in Events. Roborock completion uses a return to the dock after cleaning with the cleaning flag cleared.
+
+Change `Operations.Mobile.Push` in `src/HomeOps.Api/appsettings.json` and restart HomeOps to adjust alerts. Set `Operations.Mobile.Enabled` to false to disable publication. Gateway outages leave collection running. HomeOps retries the latest live state and up to an hour of events in memory. Startup never replays history.
+
 ## Adding a widget
 
 1. Reuse an existing bounded projection when possible. Register one `IOperationsSource` per new independent source. Publish optional source times, a bounded typed payload and a meaningful change key.

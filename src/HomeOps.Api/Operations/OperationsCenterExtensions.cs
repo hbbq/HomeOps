@@ -65,6 +65,18 @@ internal static class OperationsCenterExtensions
         services.AddSingleton<IOperationsSource, SmhiWarningsOperationsSource>();
         services.AddSingleton<OperationsCollector>();
         services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<OperationsCollector>());
+        if (configuration.GetValue<bool>("Operations:Mobile:Enabled"))
+        {
+            services.AddHttpClient("BqMobile", client =>
+            {
+                client.BaseAddress = new Uri("http://127.0.0.1:54136/local/");
+                client.Timeout = TimeSpan.FromSeconds(2);
+            }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                UseProxy = false, AllowAutoRedirect = false, UseCookies = false
+            }).RemoveAllLoggers();
+            services.AddHostedService<MobilePublisher>();
+        }
     }
 
     private static void AddProbeClient(IServiceCollection services, string name, long maxResponseBytes)
