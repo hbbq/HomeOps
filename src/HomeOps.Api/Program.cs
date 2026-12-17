@@ -164,6 +164,8 @@ builder.Services.AddSingleton<SmartThingsMotionMonitor>();
 if (operationsEnabled)
 {
     builder.Services.AddOperationsCenter(builder.Configuration);
+    builder.Services.AddSingleton<ForeverArtLockScreen>();
+    builder.Services.AddHostedService(services => services.GetRequiredService<ForeverArtLockScreen>());
     builder.Services.AddSingleton<DisplayDeliveryHealth>();
     builder.Services.AddSingleton<DisplayOperationalHistory>();
     builder.Services.AddSingleton<PhysicalDisplayGateway>();

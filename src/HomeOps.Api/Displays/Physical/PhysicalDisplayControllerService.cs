@@ -279,6 +279,7 @@ internal static class PhysicalDisplayEndpoints
                 Report = delivery.Render.Report is { } report ? report with { LaunchId = null } : null
             };
             return Results.Ok(new { delivery.Listener, delivery.Profile, render, delivery.OverviewFeed, delivery.ClaudeFeed,
+                foreverArtLockScreen = context.RequestServices.GetService<ForeverArtLockScreen>()?.Status,
                 controller = controller.Snapshot(), power = controller.PowerStatus(),
                 presence = context.RequestServices.GetService<DisplayPresenceService>()?.Snapshot(),
                 events = context.RequestServices.GetService<DisplayOperationalHistory>()?.Snapshot() ?? [] });
