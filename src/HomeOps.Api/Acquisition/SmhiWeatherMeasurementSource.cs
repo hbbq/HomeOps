@@ -17,7 +17,8 @@ public sealed class SmhiWeatherMeasurementSource(
         new("1", "temperature", "Outdoor temperature", "temperature", "\u00B0C"),
         new("6", "relative-humidity", "Relative humidity", "humidity", "%"),
         new("9", "air-pressure-sea-level", "Air pressure at sea level", "pressure", "hPa"),
-        new("4", "wind-speed", "Wind speed", "wind-speed", "m/s")
+        new("4", "wind-speed", "Wind speed", "wind-speed", "m/s"),
+        new("7", "precipitation", "Hourly precipitation", "precipitation", "mm", IsOptional: true)
     ];
 
     private readonly SmhiWeatherOptions _options = options.Value;
@@ -38,10 +39,13 @@ public sealed class SmhiWeatherMeasurementSource(
         var reads = await Task.WhenAll(Measurements.Select(definition =>
             ReadMeasurementAsync(httpClient, definition, cancellationToken)));
         var samples = reads.Select(read => read.Sample).OfType<MeasurementSample>().ToArray();
-        var readPoints = reads.Where(read => read.Fault is null).Select(read => read.PointKey).ToHashSet(StringComparer.Ordinal);
+        var readPoints = reads.Where(read => read.Fault is null).Select(read => read.Definition.PointKey)
+            .ToHashSet(StringComparer.Ordinal);
         var failed = reads.Length - readPoints.Count;
-        var missing = readPoints.Count - samples.Length;
-        return new AcquisitionReadResult(samples, reads.Max(read => read.ContactAt),
+        var missing = reads.Count(read => read.Fault is null && read.Sample is null && !read.Definition.IsOptional);
+        var contactAt = reads.Where(read => !read.Definition.IsOptional || read.Sample is not null)
+            .Max(read => read.ContactAt);
+        return new AcquisitionReadResult(samples, contactAt,
             ReadPoints: readPoints, MissingCount: missing, FailedCount: failed,
             Fault: AcquisitionReadResult.CombineFaults(reads.Select(read => read.Fault), missing));
     }
@@ -59,7 +63,7 @@ public sealed class SmhiWeatherMeasurementSource(
             using var response = await httpClient.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                return new ParameterRead(definition.PointKey, null, DateTimeOffset.UtcNow);
+                return new ParameterRead(definition, null, DateTimeOffset.UtcNow);
             }
 
             response.EnsureSuccessStatusCode();
@@ -73,7 +77,7 @@ public sealed class SmhiWeatherMeasurementSource(
             }
 
             var sample = MapLatestObservation(definition, document.RootElement);
-            return new ParameterRead(definition.PointKey,
+            return new ParameterRead(definition,
                 sample is null ? null : sample with { ConfirmedAt = contactedAt, ProviderReportedAt = sample.Timestamp }, contactedAt);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -87,7 +91,7 @@ public sealed class SmhiWeatherMeasurementSource(
                 "Could not read SMHI parameter {ParameterId} for station {StationId}. Other weather measurements will continue.",
                 definition.ParameterId,
                 _options.StationId);
-            return new ParameterRead(definition.PointKey, null, contactedAt, AcquisitionReadResult.Failure(exception));
+            return new ParameterRead(definition, null, contactedAt, AcquisitionReadResult.Failure(exception));
         }
     }
 
@@ -138,7 +142,7 @@ public sealed class SmhiWeatherMeasurementSource(
             StoreForEachTimestamp: true);
     }
 
-    private sealed record ParameterRead(string PointKey, MeasurementSample? Sample, DateTimeOffset? ContactAt,
+    private sealed record ParameterRead(MeasurementDefinition Definition, MeasurementSample? Sample, DateTimeOffset? ContactAt,
         string? Fault = null);
 
     private sealed record MeasurementDefinition(
@@ -146,5 +150,6 @@ public sealed class SmhiWeatherMeasurementSource(
         string PointKey,
         string PointName,
         string Kind,
-        string Unit);
+        string Unit,
+        bool IsOptional = false);
 }

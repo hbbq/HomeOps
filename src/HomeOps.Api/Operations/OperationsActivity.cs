@@ -78,6 +78,16 @@ internal sealed class OperationsActivity
         }
     }
 
+    internal OperationsEvent[] History(DateTimeOffset now, DateTimeOffset start, DateTimeOffset end)
+    {
+        lock (_gate)
+        {
+            Load(now);
+            return _events.Values.Where(item => item.DisplayTime >= now - Retention &&
+                item.DisplayTime >= start && item.DisplayTime < end).ToArray();
+        }
+    }
+
     internal IReadOnlyList<OperationsEvent> Latest(DateTimeOffset now) =>
         Volatile.Read(ref _visible).Where(item => item.DisplayTime >= now - Retention).ToArray();
 

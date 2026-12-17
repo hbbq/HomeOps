@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using HomeOps.Api.History;
 using HomeOps.Api.Operations;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -79,6 +80,54 @@ public sealed class U1ProviderTests
         fixture.Options.Origin = "http://host.example:7125/base";
         Assert.True((await fixture.Source.ReadAsync(default)).NotConfigured);
         Assert.Empty(fixture.Transport.Requests);
+    }
+
+    [Fact]
+    public async Task PrinterHistoryReconcilesAJobAcrossNewSourceInstances()
+    {
+        var directory = Directory.CreateTempSubdirectory("homeops-u1-");
+        try
+        {
+            var history = new ActivityRecorder(directory.FullName, NullLogger<ActivityRecorder>.Instance);
+            var fixture = new Fixture(history: history);
+            var started = fixture.Clock.GetUtcNow();
+            await fixture.Read("printing", layer: 1, duration: 5);
+
+            var restarted = new Fixture(history: new ActivityRecorder(directory.FullName, NullLogger<ActivityRecorder>.Instance));
+            restarted.Transport.History = new
+            {
+                result = new
+                {
+                    jobs = new[]
+                    {
+                        new
+                        {
+                            status = "completed", filename = "widgets/case.gcode",
+                            start_time = started.ToUnixTimeSeconds(),
+                            end_time = started.AddSeconds(12).ToUnixTimeSeconds(),
+                            total_duration = 12, filament_used = 34.5
+                        }
+                    }
+                }
+            };
+            await restarted.Read("standby", advanceSeconds: 20);
+            await restarted.Read("standby", advanceSeconds: 65);
+
+            var log = JsonSerializer.Deserialize<ActivityLog>(
+                await File.ReadAllTextAsync(Path.Combine(directory.FullName, "print-history-v1.json")));
+            var run = Assert.Single(Assert.IsType<ActivityLog>(log).Runs);
+            Assert.Equal("completed", run.Outcome);
+            Assert.Equal(started, run.StartedAt);
+            Assert.Equal(started.AddSeconds(12), run.End);
+            Assert.Equal(34.5, run.FilamentMm);
+            Assert.All(restarted.Transport.Requests.Where(path => path.StartsWith("/server/history/")),
+                path => Assert.Equal("/server/history/list?limit=16&order=desc", path));
+            Assert.Equal(2, restarted.Transport.Requests.Count(path => path.StartsWith("/server/history/")));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]
@@ -400,11 +449,11 @@ public sealed class U1ProviderTests
         internal readonly U1OperationsSource Source;
         private int _eventTime = 500;
 
-        internal Fixture(bool fullEstimator = false)
+        internal Fixture(bool fullEstimator = false, ActivityRecorder? history = null)
         {
             var options = Microsoft.Extensions.Options.Options.Create(new OperationsOptions { SnapmakerU1 = Options });
             Source = new(Transport, options, Clock,
-                fullEstimator ? new U1FullJobEstimator(options) : new ProvisionalU1Estimator(), new U1ThumbnailCache(Clock));
+                fullEstimator ? new U1FullJobEstimator(options) : new ProvisionalU1Estimator(), new U1ThumbnailCache(Clock), history);
         }
 
         internal async Task<U1Telemetry> Read(string state, int? layer = null, int action = 0, double duration = 10,
@@ -455,6 +504,7 @@ public sealed class U1ProviderTests
     {
         internal List<string> Requests { get; } = [];
         internal object? Status { get; set; }
+        internal object? History { get; set; }
         internal string? File { get; set; }
         internal string ThumbnailPath { get; set; } = ".thumbs/widgets/case-96x96.png";
         internal int Modified { get; set; } = 1;
@@ -496,6 +546,7 @@ public sealed class U1ProviderTests
                         "pause_resume", "webhooks", "extruder", "filament_detect" } }
                 }),
                 "/printer/objects/query" => JsonResponse(Status),
+                "/server/history/list" => History is null ? new(HttpStatusCode.NotFound) : JsonResponse(History),
                 "/server/files/metadata" => JsonResponse(new
                 {
                     result = new { filename = File, size = 10_000, modified = Modified, slicer = "SnapmakerOrca",

@@ -1,17 +1,19 @@
 using System.Text.Json;
+using HomeOps.Api.History;
 using Microsoft.Extensions.Options;
 
 namespace HomeOps.Api.Operations;
 
 internal sealed class U1OperationsSource(
     IHttpClientFactory clients, IOptions<OperationsOptions> options, TimeProvider clock,
-    IU1Estimator estimator, U1ThumbnailCache thumbnails) : IOperationsSource
+    IU1Estimator estimator, U1ThumbnailCache thumbnails, ActivityRecorder? history = null) : IOperationsSource
 {
     internal const string SourceKey = "snapmakerU1";
     internal const string ClientName = SourceKey;
     private static readonly TimeSpan ContinuityLimit = TimeSpan.FromSeconds(75);
     private static readonly TimeSpan MetadataRetry = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan TerminalRetention = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan HistoryInterval = TimeSpan.FromMinutes(1);
     private readonly U1Options _options = options.Value.SnapmakerU1;
     private string? _query;
     private U1Status? _previous;
@@ -19,6 +21,7 @@ internal sealed class U1OperationsSource(
     private long _previousTimestamp;
     private Job? _job;
     private int _failures;
+    private DateTimeOffset _nextHistoryRead;
 
     public string Key => SourceKey;
     public OperationsSourceOptions Options => _options;
@@ -61,6 +64,7 @@ internal sealed class U1OperationsSource(
         if (_reading is not null && status.EventTime is { } repeated && repeated == _previous?.EventTime)
         {
             _failures = 0;
+            await RefreshHistoryAsync(moonraker, status, budget - clock.GetElapsedTime(started), false, cancellationToken);
             return _reading with { SucceededAt = status.ObservedAt };
         }
 
@@ -74,6 +78,9 @@ internal sealed class U1OperationsSource(
 
         var reliableDelta = _failures == 0 && !sourceReset &&
             gap <= TimeSpan.FromSeconds(ActiveInterval + 8) ? gap : (TimeSpan?)null;
+        var newRun = status.IsActive && reliableDelta is not null && CountersReset(status, _previous);
+        var terminalEdge = (status.Outcome is not null || status.KlippyState == "shutdown") &&
+            _previous?.IsActive == true && _previous.KlippyState != "shutdown";
         _failures = 0;
         ObserveJob(status, gap);
         if (_job is { TerminalAt: null, File: not null } job)
@@ -83,11 +90,69 @@ internal sealed class U1OperationsSource(
         }
 
         var telemetry = Project(status, reliableDelta);
+        await RefreshHistoryAsync(moonraker, status, budget - clock.GetElapsedTime(started), terminalEdge, cancellationToken);
+        if (history is not null)
+            await RecordCurrentJobAsync(history, status, newRun, cancellationToken);
         _previous = status;
         _previousTimestamp = started;
         _reading = new(telemetry, status.ObservedAt, telemetry.RunId + "/" + telemetry.State + "/" + telemetry.ActionCode,
             SucceededAt: status.ObservedAt);
         return _reading;
+    }
+
+    private async Task RefreshHistoryAsync(U1Moonraker moonraker, U1Status status, TimeSpan budget, bool terminalEdge,
+        CancellationToken token)
+    {
+        if (history is null || (!terminalEdge && status.ObservedAt < _nextHistoryRead) ||
+            budget < TimeSpan.FromMilliseconds(650))
+            return;
+
+        _nextHistoryRead = status.ObservedAt + HistoryInterval;
+        ActivitySample[] jobs;
+        using (var request = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            request.CancelAfter(TimeSpan.FromMilliseconds(Math.Min(1_000, budget.TotalMilliseconds - 350)));
+            try
+            {
+                jobs = U1PrintHistory.ReadTerminalJobs(await moonraker.HistoryAsync(request.Token), status.ObservedAt);
+            }
+            catch (Exception error) when (IsReadFailure(error, token))
+            {
+                history.RecordCheck("print", status.ObservedAt, false);
+                // Some firmware does not expose history. Keep collecting current printer observations.
+                return;
+            }
+        }
+
+        history.RecordCheck("print", status.ObservedAt, true);
+        foreach (var job in jobs)
+            await history.RecordAsync(job, token);
+    }
+
+    private Task RecordCurrentJobAsync(ActivityRecorder recorder, U1Status status, bool newRun, CancellationToken token)
+    {
+        var job = _job;
+        var state = status.KlippyState == "shutdown" ? "interrupted" : status.Outcome switch
+        {
+            "error" => "failed",
+            { } outcome => outcome,
+            _ when status.IsActive => status.Paused || status.State == "paused" ? "paused" : "printing",
+            _ => status.State == "standby" ? "idle" : "unknown"
+        };
+        if (job is { TerminalAt: null } && state is "printing" or "paused")
+        {
+            var current = U1PrintMaterials.FromStatus(status);
+            job.MaterialTypes = job.MaterialTypes.Concat(current.Types).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            job.MaterialColors = job.MaterialColors.Concat(current.Colors).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+
+        var file = status.File ?? (state is "completed" or "cancelled" or "failed" or "interrupted" ? job?.File : null);
+        return recorder.RecordAsync(new("print", status.ObservedAt, state, DurationSeconds: status.JobElapsedSeconds,
+            LocalName: file,
+            MaterialTypes: job is { MaterialTypes.Length: > 0 } ? job.MaterialTypes : job?.Metadata?.Materials.Types,
+            MaterialColors: job is { MaterialColors.Length: > 0 } ? job.MaterialColors : job?.Metadata?.Materials.Colors,
+            FilamentMm: status.FilamentUsedMillimeters, NewRun: newRun,
+            Inferred: state == "interrupted"), token);
     }
 
     private void ObserveJob(U1Status status, TimeSpan gap)
@@ -334,6 +399,8 @@ internal sealed class U1OperationsSource(
         internal string? Outcome { get; set; }
         internal U1Status? TerminalStatus { get; set; }
         internal U1FileMetadata? Metadata { get; set; }
+        internal string[] MaterialTypes { get; set; } = [];
+        internal string[] MaterialColors { get; set; } = [];
         internal DateTimeOffset NextMetadataAttempt { get; set; }
         internal U1M73Profile? Plan { get; set; }
         internal DateTimeOffset NextPlanAttempt { get; set; }

@@ -1,3 +1,4 @@
+using HomeOps.Api.History;
 using HomeOps.Api.Operations;
 using Xunit;
 
@@ -92,6 +93,9 @@ public sealed class RoborockStateTests
         Assert.Equal(1, restarted.CleaningSeconds);
         Assert.Equal(0d, restarted.CleanedAreaM2);
         Assert.Equal(2, state.RunGeneration);
+        Assert.True(state.RunRestarted);
+        state.Observe(Status(5, 6, 0.1, 1), Start.AddSeconds(15));
+        Assert.False(state.RunRestarted);
     }
 
     [Theory]
@@ -182,6 +186,44 @@ public sealed class RoborockStateTests
         Assert.Null(unknown.CleaningSeconds);
         Assert.Null(unknown.CleanedAreaM2);
         Assert.Equal(0, state.RunGeneration);
+    }
+
+    [Fact]
+    public void HistoryDistinguishesAStandaloneReturnAndARechargeFromTheEndOfACleaningRun()
+    {
+        var state = new RoborockState();
+
+        Assert.Equal("unknown", Observe(Status(6, 420, 6, 0), 0).State);
+        Assert.Equal("cleaning", Observe(Status(5, 0, 0, 1), 5).State);
+        Assert.Equal("unknown", Observe(Status(8, 420, 6, 1), 10).State);
+        Assert.Equal("cleaning", Observe(Status(5, 421, 6, 1), 15).State);
+        var returning = Observe(Status(6, 422, 6.1, 0), 20);
+        Assert.Equal("returning", returning.State);
+        Assert.Equal(422d, returning.DurationSeconds);
+        Assert.Equal(6.1, returning.AreaM2);
+        Assert.Equal("docked", Observe(Status(8, 422, 6.1, 0), 25).State);
+
+        ActivitySample Observe(RoborockStatus status, int seconds) =>
+            RoborockHistory.Observe(status, state.Observe(status, Start.AddSeconds(seconds)), state.RunRestarted);
+    }
+
+    [Theory]
+    [InlineData(true, "completed")]
+    [InlineData(false, "interrupted")]
+    public void HistoryUsesExactRecordTimesAndCounters(bool completed, string outcome)
+    {
+        var finishedAt = Start.AddMinutes(12);
+        var record = new RoborockCleaningRecord(Start.ToUnixTimeSeconds(), finishedAt.ToUnixTimeSeconds(),
+            420, 6.14, completed);
+
+        Assert.Null(record.ToSample(finishedAt.AddSeconds(-1)));
+        Assert.Null((record with { AreaM2 = double.NaN }).ToSample(finishedAt));
+        var sample = Assert.IsType<ActivitySample>(record.ToSample(finishedAt.AddSeconds(5)));
+        Assert.Equal(outcome, sample.State);
+        Assert.Equal(Start, sample.StartedAt);
+        Assert.Equal(finishedAt, sample.FinishedAt);
+        Assert.Equal(420d, sample.DurationSeconds);
+        Assert.Equal(6.14, sample.AreaM2);
     }
 
     [Fact]

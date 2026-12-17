@@ -1,12 +1,14 @@
 using System.ComponentModel;
 using System.Text.Json;
+using HomeOps.Api.History;
 using Microsoft.Extensions.Options;
 
 namespace HomeOps.Api.Operations;
 
 internal sealed class RoborockOperationsSource(
     IOptions<OperationsOptions> options, TimeProvider clock, IHostApplicationLifetime lifetime,
-    RoborockMapCache maps, ILogger<RoborockOperationsSource> logger) : IOperationsSource, IAsyncDisposable
+    RoborockMapCache maps, ILogger<RoborockOperationsSource> logger, ActivityRecorder? history = null)
+    : IOperationsSource, IAsyncDisposable
 {
     internal const string SourceKey = "roborockS5";
     private const int MaxStatusReply = 4 * 1024;
@@ -16,6 +18,12 @@ internal sealed class RoborockOperationsSource(
     private readonly RoborockState _state = new();
     private RoborockHelper? _lan;
     private RoborockHelper? _cloud;
+    private RoborockHelper? _historyHelper;
+    private Task<RoborockHelperReply?>? _historyFetch;
+    private int _historyFailures;
+    private RoborockCleaningRecord? _recordedCleaning;
+    private DateTimeOffset _historyDue;
+    private string? _previousHistoryState;
     private Task? _mapFetch;
     private DateTimeOffset _mapDue;
     private int _mapFailures;
@@ -69,9 +77,62 @@ internal sealed class RoborockOperationsSource(
             await QueueMapAsync(run, cancellationToken);
         }
 
+        if (history is not null)
+            await RecordCleaningAsync(history, status, telemetry, cancellationToken);
         if (_options.MapEnabled)
             telemetry = telemetry with { Map = maps.Describe(refreshMap || telemetry.CleaningSeconds.HasValue ? run : 0) };
         return new(telemetry, observedAt, telemetry.State, SucceededAt: observedAt);
+    }
+
+    private async Task RecordCleaningAsync(ActivityRecorder recorder, RoborockStatus status,
+        RoborockTelemetry telemetry, CancellationToken cancellationToken)
+    {
+        var sample = RoborockHistory.Observe(status, telemetry, _state.RunRestarted);
+        var observedAt = telemetry.ObservedAt;
+        if (_historyFetch is { IsCompleted: true })
+        {
+            var reply = await _historyFetch;
+            var available = reply is { Error: null };
+            recorder.RecordCheck("cleaning", observedAt, available);
+            _historyFailures = available ? 0 : Math.Min(5, _historyFailures + 1);
+            if (!available)
+                _historyDue = observedAt.AddMinutes(1 << _historyFailures);
+            if (reply?.CleaningRecord is { } record && record != _recordedCleaning &&
+                record.ToSample(observedAt) is { } result)
+            {
+                await recorder.RecordAsync(result, cancellationToken);
+                _recordedCleaning = record;
+            }
+            _historyFetch = null;
+        }
+
+        await recorder.RecordAsync(sample, cancellationToken);
+        var ended = (_previousHistoryState is "cleaning" or "paused" or "returning") &&
+            sample.State is "docked" or "idle" or "interrupted";
+        if (ended || _state.RunRestarted)
+            _historyDue = observedAt;
+        _previousHistoryState = sample.State;
+        if (_historyFetch is null && observedAt >= _historyDue)
+        {
+            _historyDue = observedAt + TimeSpan.FromMinutes(2);
+            _historyHelper ??= new(_options.PythonPath, HelperPath);
+            _historyFetch = FetchCleaningRecordAsync(_historyHelper, lifetime.ApplicationStopping);
+        }
+    }
+
+    private static async Task<RoborockHelperReply?> FetchCleaningRecordAsync(
+        RoborockHelper helper, CancellationToken stoppingToken)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(4));
+            return await helper.ExchangeAsync("cleaningRecord", null, MaxStatusReply, timeout.Token);
+        }
+        catch (Exception error) when (IsReadFailure(error))
+        {
+            return null;
+        }
     }
 
     private async Task QueueMapAsync(long run, CancellationToken cancellationToken)
@@ -153,6 +214,10 @@ internal sealed class RoborockOperationsSource(
     {
         if (_mapFetch is not null)
             await _mapFetch;
+        if (_historyFetch is not null)
+            await _historyFetch;
+        if (_historyHelper is not null)
+            await _historyHelper.DisposeAsync();
         if (_cloud is not null)
             await _cloud.DisposeAsync();
         if (_lan is not null)

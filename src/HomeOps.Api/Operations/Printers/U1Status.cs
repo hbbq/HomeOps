@@ -27,6 +27,8 @@ internal sealed record U1Status(
 
     internal int? FlowCalibrationHead => ActionCode is >= 320 and <= 323 ? ActionCode - 319 : null;
     internal int? ApplicableFlowHeads { get; init; }
+    internal double? FilamentUsedMillimeters { get; init; }
+    internal int[] UsedToolSlots { get; init; } = [];
 
     internal string? Action => ActionCode switch
     {
@@ -91,7 +93,7 @@ internal sealed record U1Status(
             now, result.Field("eventtime").NumberBetween(0, double.MaxValue),
             machine.Field("main_state").Count(0, int.MaxValue), action,
             layers.Field("current_layer").Count(), layers.Field("total_layer").Count(1),
-            stats.Field("total_duration").NumberBetween(0, 31 * 86400),
+            U1PrintHistory.Duration(stats.Field("total_duration")),
             status.Field("display_status").Field("progress").NumberBetween(0, 1),
             virtualSd.Field("progress").NumberBetween(0, 1), virtualSd.Field("file_position").NumberInt64(),
             virtualSd.Field("file_size").PositiveInteger(), status.Field("gcode_move").Field("speed_factor").NumberBetween(0, 10),
@@ -100,8 +102,22 @@ internal sealed record U1Status(
             new(bed.Field("temperature").NumberBetween(-50, 350), bed.Field("target").NumberBetween(0, 200)),
             logicalTool >= 0 ? logicalTool + 1 : null, warnings.ToArray(), preparationProgress, progressBasis)
         {
-            ApplicableFlowHeads = CountApplicableFlowHeads(config)
+            ApplicableFlowHeads = CountApplicableFlowHeads(config),
+            FilamentUsedMillimeters = U1PrintHistory.Filament(stats.Field("filament_used")),
+            UsedToolSlots = ReadUsedToolSlots(config)
         };
+    }
+
+    private static int[] ReadUsedToolSlots(JsonElement config)
+    {
+        var used = config.Field("extruders_used");
+        var count = U1Moonraker.Extruders.Length;
+        if (used.ValueKind != JsonValueKind.Array || used.GetArrayLength() != count ||
+            used.EnumerateArray().Any(item => item.Boolean() is null))
+            return [];
+
+        // Firmware updates the physical-slot mask when it routes a job to a replacement spool.
+        return Enumerable.Range(0, count).Where(index => used.At(index).Boolean() == true).ToArray();
     }
 
     // SM_PRINT_FLOW_CALIBRATE checks the remapped physical slot against both masks.
@@ -191,7 +207,7 @@ internal sealed record U1Status(
         }).ToArray();
     }
 
-    private static string? Material(string? value) =>
+    internal static string? Material(string? value) =>
         U1Json.SafeText(value, 24) is { } text &&
         !text.Equals("NONE", StringComparison.OrdinalIgnoreCase) &&
         text.All(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '-' or '+' or '/' or '.') ? text : null;

@@ -61,9 +61,9 @@ def open_device():
         retry_count = 1
 
         def send(self, command, parameters=None, retry_count=None, *, extra_parameters=None):
-            if command not in {"get_status", "get_map_v1"}:
+            if command not in {"get_status", "get_map_v1", "get_clean_summary", "get_clean_record"}:
                 raise OperationError("invalid_operation")
-            if command == "get_map_v1":
+            if command != "get_status":
                 retry_count = 0
             return super().send(command, parameters, retry_count, extra_parameters=extra_parameters)
 
@@ -90,6 +90,25 @@ def normalize_status(status):
         "inCleaningCode": int(data["in_cleaning"]) if data.get("in_cleaning") is not None else None,
         "errorCode": error_code,
         "error": status.error if error_code else None,
+    }
+
+
+def normalize_cleaning_record(record):
+    # Keep the device's Unix timestamps independent of the worker's local timezone.
+    data = record.data
+    fields = ("begin", "end", "duration", "area", "error", "complete")
+    if any(type(data.get(field)) is not int for field in fields):
+        raise OperationError("invalid_cleaning_record")
+    if (not 0 < data["begin"] <= data["end"] <= 253402300799
+            or not 0 <= data["duration"] <= 2_147_483_647
+            or data["area"] < 0 or data["error"] < 0 or data["complete"] not in (0, 1)):
+        raise OperationError("invalid_cleaning_record")
+    return {
+        "startedUnixSeconds": data["begin"],
+        "finishedUnixSeconds": data["end"],
+        "durationSeconds": data["duration"],
+        "areaM2": record.area,
+        "completed": record.complete,
     }
 
 
@@ -399,7 +418,7 @@ class Worker:
                 raise OperationError("invalid_request")
             return render_map(download_map(reference))
 
-        if operation not in ("status", "mapReference") or request.keys() - {"operation", "reference"}:
+        if operation not in ("status", "mapReference", "cleaningRecord") or request.keys() - {"operation", "reference"}:
             raise OperationError("invalid_request")
         if request.get("reference") is not None:
             raise OperationError("invalid_request")
@@ -408,7 +427,12 @@ class Worker:
         try:
             if operation == "status":
                 return {"status": normalize_status(self.vacuum.status())}
+            if operation == "cleaningRecord":
+                record = self.vacuum.last_clean_details()
+                return {"cleaningRecord": normalize_cleaning_record(record) if record is not None else None}
             result = self.vacuum.map()
+        except OperationError:
+            raise
         except Exception:
             raise OperationError("lan_unavailable") from None
         if not isinstance(result, list) or not result or not valid_reference(result[0]):

@@ -47,9 +47,11 @@ internal sealed class RoborockState
     private bool standaloneReturn;
 
     internal long RunGeneration { get; private set; }
+    internal bool RunRestarted { get; private set; }
 
     internal RoborockTelemetry Observe(RoborockStatus status, DateTimeOffset observedAt)
     {
+        RunRestarted = false;
         var errorCode = status.ErrorCode is > 0 ? status.ErrorCode : null;
         var state = NormalizeState(status.StateCode, errorCode);
         var runEnded = status.StateCode is 2 or 3 or 4 or 7 or 8 or 9 or 13 or 100 or 101;
@@ -94,6 +96,7 @@ internal sealed class RoborockState
             {
                 RunGeneration++;
                 runCounters = null;
+                RunRestarted = restarted;
             }
 
             // Keep time and area from the same observation when either counter regresses.

@@ -5,6 +5,7 @@ using HomeOps.Api.Displays;
 using HomeOps.Api.Displays.Physical;
 using HomeOps.Api.Endpoints;
 using HomeOps.Api.Forecast;
+using HomeOps.Api.History;
 using HomeOps.Api.Operations;
 using HomeOps.Api.Operations.Telemetry.Codex;
 using HomeOps.Api.SmartThingsAuth;
@@ -157,6 +158,7 @@ else if (operationsEnabled && builder.Configuration.GetValue("Operations:CodexAc
     builder.Services.AddCodexHistory(builder.Configuration);
 
 builder.Services.AddSystemTimeProvider();
+builder.Services.AddSingleton<ActivityRecorder>();
 builder.Services.AddSingleton<AcquisitionHealthMonitor>();
 builder.Services.AddSingleton<SmartThingsMotionMonitor>();
 if (operationsEnabled)
@@ -216,6 +218,7 @@ app.MapGet("/", () => Results.Ok(new ServiceInfoResponse("HomeOps", "v1")))
     .WithTags("Service")
     .Produces<ServiceInfoResponse>();
 app.MapHomeOpsEndpoints();
+app.MapActivityContext();
 app.MapMobileTelemetry();
 app.MapGet("/api/codex/summary", (HttpContext context) =>
 {

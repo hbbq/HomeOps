@@ -69,7 +69,7 @@ $env:SmhiWeather__StationId = "<station-id>"
 $env:SmhiWeather__StationName = "<display-name>" # optional
 ```
 
-No API key is required. HomeOps requests the latest-hour observation for outdoor temperature (SMHI parameter 1), relative humidity (6), sea-level air pressure (9), and wind speed (4). A measurement that the selected station does not expose, or whose response has no numeric observation, is omitted. Values use canonical units `°C`, `%`, `hPa`, and `m/s`, and retain the provider's observation timestamp.
+No API key is required. HomeOps requests the latest-hour observation for outdoor temperature (SMHI parameter 1), relative humidity (6), sea-level air pressure (9), wind speed (4), and optional hourly precipitation (7). A measurement that the selected station does not expose, or whose response has no numeric observation, is omitted. Values use canonical units `°C`, `%`, `hPa`, `m/s`, and `mm`, and retain the provider's observation timestamp.
 
 SMHI weather polling defaults to every 15 minutes, independently of the simulator and other sources. Override it with `SmhiWeather__PollingIntervalMinutes`; the HTTP timeout is controlled by `SmhiWeather__TimeoutSeconds` (default 15). `SmhiWeather__BaseUrl` is also configurable for testing or compatible mirrors. Interval and timeout values must be greater than zero.
 
@@ -125,6 +125,7 @@ For a remote SQL Server, replace the server and credentials as appropriate. Keep
 ## HTTP API
 
 - `GET /api/devices` lists known devices and their measurement points.
+- `GET /api/context/history` returns loopback-only device activity, selected digital counts and observed environmental summaries. See [contract, coverage and examples](docs/activity-history.md).
 - `GET /api/measurements/latest` returns the latest stored value for every known point that has recorded data.
 - `GET /api/forecast` returns the configured SMHI point forecast when enabled.
 - `GET /api/measurement-points/{pointId}/history` returns newest-first history for one point.

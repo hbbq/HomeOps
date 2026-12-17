@@ -21,6 +21,8 @@ public sealed class SmhiWeatherMeasurementSourceTests
                 _ when path.Contains("/parameter/1/", StringComparison.Ordinal) => JsonResponse("""{"value":[{"date":1789120800000,"value":"12.3"},{"date":1789124400000,"value":"12.8"}]}"""),
                 _ when path.Contains("/parameter/6/", StringComparison.Ordinal) => JsonResponse("""{"value":[{"date":1789124400000,"value":"74"}]}"""),
                 _ when path.Contains("/parameter/9/", StringComparison.Ordinal) => JsonResponse("""{"value":[{"date":1789124400000,"value":"1012.6"}]}"""),
+                _ when path.EndsWith("/parameter/7/station/98210/period/latest-hour/data.json", StringComparison.Ordinal)
+                    => JsonResponse("""{"value":[{"date":1789120800000,"value":"1.2"},{"date":1789124400000,"value":"0.0"}]}"""),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound)
             };
         });
@@ -33,7 +35,7 @@ public sealed class SmhiWeatherMeasurementSourceTests
 
         var samples = await source.ReadAsync(CancellationToken.None);
 
-        Assert.Equal(3, samples.Count);
+        Assert.Equal(4, samples.Count);
         Assert.All(samples, sample =>
         {
             Assert.Equal("smhi", sample.Source);
@@ -46,9 +48,42 @@ public sealed class SmhiWeatherMeasurementSourceTests
         Assert.Equal(12.8m, temperature.Value);
         Assert.Equal("\u00B0C", temperature.Unit);
         Assert.Equal("hPa", Assert.Single(samples, x => x.PointKey == "air-pressure-sea-level").Unit);
+        var precipitation = Assert.Single(samples, x => x.PointKey == "precipitation");
+        Assert.Equal("precipitation", precipitation.Kind);
+        Assert.Equal("mm", precipitation.Unit);
+        Assert.Equal(0m, precipitation.Value);
+        Assert.Equal(precipitation.Timestamp, precipitation.ProviderReportedAt);
         Assert.DoesNotContain(samples, x => x.PointKey == "wind-speed");
         Assert.Equal(TimeSpan.FromMinutes(15), source.PollingInterval);
-        Assert.Equal(4, handler.Requests.Count);
+        Assert.Equal(5, handler.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReadTrackedAsync_LeavesHealthyStationUndegradedWhenHourlyPrecipitationIsUnavailable(bool stationNotFound)
+    {
+        var handler = new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.Contains("/parameter/7/", StringComparison.Ordinal))
+            {
+                return stationNotFound
+                    ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                    : JsonResponse("""{"value":[]}""");
+            }
+
+            return JsonResponse("""{"value":[{"date":1789124400000,"value":"12.3"}]}""");
+        });
+        ITrackedMeasurementSource source = CreateSource(handler, new SmhiWeatherOptions { StationId = "98210" });
+
+        var result = await source.ReadTrackedAsync(CancellationToken.None);
+
+        Assert.Equal(4, result.Samples.Count);
+        Assert.DoesNotContain(result.Samples, x => x.PointKey == "precipitation");
+        Assert.Contains("precipitation", result.ReadPoints!);
+        Assert.Equal(0, result.MissingCount);
+        Assert.Equal(0, result.FailedCount);
+        Assert.Null(result.Fault);
     }
 
     [Fact]

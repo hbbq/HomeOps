@@ -7,13 +7,14 @@ internal sealed class U1Moonraker(HttpClient client, Uri origin, string? apiKey)
 {
     internal const int MaxThumbnailBytes = BoundedPng.MaxBytes;
     internal const int MaxThumbnailDimension = BoundedPng.MaxDimension;
+    internal const int HistoryLimit = 16;
     private const int MaxPlanBytes = 16 * 1024 * 1024;
     private const int MaxJsonBytes = 128 * 1024;
     internal static readonly string[] Extruders = ["extruder", "extruder1", "extruder2", "extruder3"];
 
     private static readonly (string Name, string Fields)[] StatusFields =
     [
-        ("print_stats", "filename,state,total_duration,info,exception"),
+        ("print_stats", "filename,state,total_duration,filament_used,info,exception"),
         ("virtual_sdcard", "is_active,progress,file_position,file_size"),
         ("display_status", "progress"),
         ("machine_state_manager", "main_state,action_code"),
@@ -55,6 +56,9 @@ internal sealed class U1Moonraker(HttpClient client, Uri origin, string? apiKey)
 
     internal Task<JsonElement> StatusAsync(string query, CancellationToken token) =>
         ReadJsonAsync("/printer/objects/query?" + query, token);
+
+    internal Task<JsonElement> HistoryAsync(CancellationToken token) =>
+        ReadJsonAsync("/server/history/list?limit=" + HistoryLimit + "&order=desc", token);
 
     internal Task<JsonElement> MetadataAsync(string file, CancellationToken token) =>
         ReadJsonAsync("/server/files/metadata?filename=" + Uri.EscapeDataString(file), token);
@@ -162,6 +166,8 @@ internal sealed class U1Moonraker(HttpClient client, Uri origin, string? apiKey)
 internal sealed record U1FileMetadata(string File, long? Size, double? Modified, string? Uuid, string? Slicer,
     double? EstimatedSeconds, int? Layers, long? EndByte, string? ThumbnailPath, DateTimeOffset ObservedAt)
 {
+    internal U1PrintMaterials Materials { get; init; } = new([], []);
+
     internal static U1FileMetadata Read(JsonElement data, string file, DateTimeOffset observedAt)
     {
         if (!string.Equals(data.Field("filename").Text(), file, StringComparison.Ordinal))
@@ -187,7 +193,10 @@ internal sealed record U1FileMetadata(string File, long? Size, double? Modified,
         return new(file, size, data.Field("modified").Number(), U1Json.SafeText(data.Field("uuid").Text(), 100),
             data.Field("slicer").Text() is "SnapmakerOrca" or "OrcaSlicer" ? data.Field("slicer").Text() : null,
             data.Field("estimated_time").NumberBetween(1, 31 * 86400), data.Field("layer_count").Count(1),
-            size is > 0 && end <= size ? end : null, path, observedAt);
+            size is > 0 && end <= size ? end : null, path, observedAt)
+        {
+            Materials = U1PrintMaterials.FromMetadata(data)
+        };
     }
 
     internal U1ThumbnailIdentity? ThumbnailIdentity(string runId) =>
