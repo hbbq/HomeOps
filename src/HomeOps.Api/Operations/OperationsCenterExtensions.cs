@@ -21,6 +21,7 @@ internal static class OperationsCenterExtensions
         AddTelemetryClient(services, U1OperationsSource.ClientName);
         services.AddSingleton<IU1Estimator, U1FullJobEstimator>();
         services.AddSingleton<U1ThumbnailCache>();
+        services.AddSingleton<U1PrintPreviews>();
         if (configuration.GetValue("Operations:SnapmakerU1:Enabled", false))
             services.AddSingleton<IOperationsSource, U1OperationsSource>();
         services.AddSingleton<RoborockMapCache>();

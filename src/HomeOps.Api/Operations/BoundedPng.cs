@@ -8,7 +8,7 @@ internal static class BoundedPng
     internal const int MaxDimension = 1024;
 
     // Keep the stored image and the decoded dimensions bounded.
-    internal static bool IsValid(ReadOnlySpan<byte> bytes)
+    internal static bool IsValid(ReadOnlySpan<byte> bytes, bool staticOnly = false)
     {
         ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
         if (bytes.Length is < 57 or > MaxBytes || !bytes.StartsWith(signature) ||
@@ -27,6 +27,8 @@ internal static class BoundedPng
             if (length > bytes.Length - offset - 12) return false;
             var kind = bytes.Slice(offset + 4, 4);
             offset += (int)length + 12;
+            if (staticOnly && (kind.SequenceEqual("acTL"u8) || kind.SequenceEqual("fcTL"u8) || kind.SequenceEqual("fdAT"u8)))
+                return false;
             if (kind.SequenceEqual("IDAT"u8) && length > 0) foundImageData = true;
             if (kind.SequenceEqual("IEND"u8))
                 return foundImageData && length == 0 && offset == bytes.Length;

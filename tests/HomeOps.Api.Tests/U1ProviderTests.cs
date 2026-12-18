@@ -288,6 +288,58 @@ public sealed class U1ProviderTests
     }
 
     [Fact]
+    public async Task ExportsOnlyConfirmedCompletedRunsAndRetainsPreviewAcrossRestart()
+    {
+        var directory = Directory.CreateTempSubdirectory("homeops-u1-");
+        try
+        {
+            var clock = new TestClock();
+            var previews = new U1PrintPreviews(directory.FullName, clock, NullLogger<U1PrintPreviews>.Instance);
+            var fixture = new Fixture(previews: previews, clock: clock);
+            await fixture.Read("complete");
+            Assert.Empty(previews.List());
+            await fixture.Read("printing", layer: 1);
+            await fixture.Read("cancelled");
+            Assert.Empty(previews.List());
+
+            var printing = await fixture.Read("printing", layer: 1);
+            var finished = await fixture.Read("complete", layer: 10);
+            await fixture.Read("complete", layer: 10);
+            var reopened = new U1PrintPreviews(directory.FullName, clock, NullLogger<U1PrintPreviews>.Instance);
+            var metadata = Assert.Single(reopened.List());
+            Assert.Equal(printing.RunId, metadata.Id);
+            Assert.Equal(finished.TerminalAt, metadata.FinishedAt);
+            Assert.Equal(1, metadata.Width);
+            Assert.Equal(1, metadata.Height);
+            Assert.Equal(Png, reopened.Find(metadata.Id));
+            Assert.Null(reopened.Find("../ignored"));
+            clock.Advance(31 * 86400);
+            Assert.Empty(reopened.List());
+            Assert.Null(reopened.Find(metadata.Id));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void PrintPreviewRequestRequiresDirectNonBrowserLoopback()
+    {
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        context.Request.Host = new("127.0.0.1", 54110);
+        Assert.False(OverviewEndpoints.PreviewRequestAllowed(context));
+        context.Request.Headers["X-BQ-Preview"] = "1";
+        Assert.True(OverviewEndpoints.PreviewRequestAllowed(context));
+        context.Request.Headers["Sec-Fetch-Site"] = "same-origin";
+        Assert.False(OverviewEndpoints.PreviewRequestAllowed(context));
+        context.Request.Headers.Remove("Sec-Fetch-Site");
+        context.Request.Headers["X-Forwarded-For"] = "127.0.0.1";
+        Assert.False(OverviewEndpoints.PreviewRequestAllowed(context));
+        context.Request.Headers.Remove("X-Forwarded-For");
+        context.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.1");
+        Assert.False(OverviewEndpoints.PreviewRequestAllowed(context));
+    }
+
+    [Fact]
     public async Task ASecondRunRevalidatesMetadataAndOnlyReusesMatchingMedia()
     {
         var fixture = new Fixture();
@@ -443,17 +495,19 @@ public sealed class U1ProviderTests
 
     private sealed class Fixture
     {
-        internal readonly TestClock Clock = new();
+        internal readonly TestClock Clock;
         internal readonly FakeMoonraker Transport = new();
         internal readonly U1Options Options = new() { Enabled = true, Origin = "http://printer.example:7125" };
         internal readonly U1OperationsSource Source;
         private int _eventTime = 500;
 
-        internal Fixture(bool fullEstimator = false, ActivityRecorder? history = null)
+        internal Fixture(bool fullEstimator = false, ActivityRecorder? history = null,
+            U1PrintPreviews? previews = null, TestClock? clock = null)
         {
+            Clock = clock ?? new TestClock();
             var options = Microsoft.Extensions.Options.Options.Create(new OperationsOptions { SnapmakerU1 = Options });
             Source = new(Transport, options, Clock,
-                fullEstimator ? new U1FullJobEstimator(options) : new ProvisionalU1Estimator(), new U1ThumbnailCache(Clock), history);
+                fullEstimator ? new U1FullJobEstimator(options) : new ProvisionalU1Estimator(), new U1ThumbnailCache(Clock), history, previews);
         }
 
         internal async Task<U1Telemetry> Read(string state, int? layer = null, int action = 0, double duration = 10,

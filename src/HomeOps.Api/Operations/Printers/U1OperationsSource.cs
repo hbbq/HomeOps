@@ -6,7 +6,8 @@ namespace HomeOps.Api.Operations;
 
 internal sealed class U1OperationsSource(
     IHttpClientFactory clients, IOptions<OperationsOptions> options, TimeProvider clock,
-    IU1Estimator estimator, U1ThumbnailCache thumbnails, ActivityRecorder? history = null) : IOperationsSource
+    IU1Estimator estimator, U1ThumbnailCache thumbnails, ActivityRecorder? history = null,
+    U1PrintPreviews? previews = null) : IOperationsSource
 {
     internal const string SourceKey = "snapmakerU1";
     internal const string ClientName = SourceKey;
@@ -93,6 +94,13 @@ internal sealed class U1OperationsSource(
         await RefreshHistoryAsync(moonraker, status, budget - clock.GetElapsedTime(started), terminalEdge, cancellationToken);
         if (history is not null)
             await RecordCurrentJobAsync(history, status, newRun, cancellationToken);
+        if (terminalEdge && status.Outcome == "completed" && previews is not null &&
+            _job is { Metadata: { Slicer: not null, Size: { } size }, ThumbnailToken: { } previewToken,
+                TerminalAt: { } finished } completed && finished == status.ObservedAt &&
+            status.File == completed.File && _previous?.FileSize == size &&
+            (status.FileSize is null || status.FileSize == size) &&
+            thumbnails.Get(previewToken) is { } preview)
+            previews.Record(completed.Id, finished, preview.Content);
         _previous = status;
         _previousTimestamp = started;
         _reading = new(telemetry, status.ObservedAt, telemetry.RunId + "/" + telemetry.State + "/" + telemetry.ActionCode,

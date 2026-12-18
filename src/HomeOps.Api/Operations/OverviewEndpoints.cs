@@ -1,6 +1,7 @@
 using System.Net;
 using HomeOps.Api.Displays.Physical;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Options;
 
 namespace HomeOps.Api.Operations;
 
@@ -83,6 +84,16 @@ internal static class OverviewEndpoints
                 : Results.NotFound();
         }).ExcludeFromDescription();
 
+        app.MapGet(U1PrintPreviews.Route,
+            (HttpContext context, U1PrintPreviews previews, IOptions<OperationsOptions> options) =>
+                Preview(context, options, () => Results.Ok(new { items = previews.List() })))
+            .ExcludeFromDescription();
+        app.MapGet(U1PrintPreviews.Route + "/{id}",
+            (HttpContext context, string id, U1PrintPreviews previews, IOptions<OperationsOptions> options) =>
+                Preview(context, options, () => previews.Find(id) is { } png
+                    ? Results.Bytes(png, "image/png") : Results.NotFound()))
+            .ExcludeFromDescription();
+
         app.MapGet(RoborockMapCache.PathPrefix + "{key}", (HttpContext context, RoborockMapCache cache) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -93,6 +104,27 @@ internal static class OverviewEndpoints
                 ? Results.Bytes(map, "image/png")
                 : Results.NotFound();
         }).ExcludeFromDescription();
+    }
+
+    internal static bool PreviewRequestAllowed(HttpContext context) =>
+        OperationsCenterExtensions.IsDirectLocalRequest(context) &&
+        !context.Request.QueryString.HasValue &&
+        !context.Request.Headers.Keys.Any(key => key.Equals("Origin", StringComparison.OrdinalIgnoreCase) ||
+            key.StartsWith("Sec-Fetch-", StringComparison.OrdinalIgnoreCase)) &&
+        context.Request.Headers["X-BQ-Preview"] is { Count: 1 } marker && marker[0] == "1";
+
+    private static IResult Preview(HttpContext context, IOptions<OperationsOptions> options, Func<IResult> read)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        if (!PreviewRequestAllowed(context)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (!options.Value.SnapmakerU1.Enabled) return Results.NotFound();
+        try { return read(); }
+        catch (Exception error) when (U1PrintPreviews.IsStorageError(error))
+        {
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
     }
 
     private static IResult Page(IWebHostEnvironment environment) => ReadPage(environment, "operations/overview/display.html");
