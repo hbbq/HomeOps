@@ -6,7 +6,9 @@ using HomeOps.Api.Displays.Physical;
 using HomeOps.Api.Endpoints;
 using HomeOps.Api.Forecast;
 using HomeOps.Api.History;
+using HomeOps.Api.History.Baselines;
 using HomeOps.Api.Operations;
+using HomeOps.Api.Operations.Git;
 using HomeOps.Api.Operations.Telemetry.Codex;
 using HomeOps.Api.SmartThingsAuth;
 using Microsoft.AspNetCore.DataProtection;
@@ -142,6 +144,13 @@ else if (operationsEnabled && builder.Configuration.GetValue("Operations:CodexAc
     != CodexActivityLocalMode.Legacy)
     builder.Services.AddCodexHistory(builder.Configuration);
 
+if (operationsEnabled)
+{
+    builder.Services.AddSingleton<GitBaselineReader>();
+    builder.Services.AddSingleton<WakaBaselineReader>();
+    builder.Services.AddSingleton<BaselineService>();
+}
+
 builder.Services.AddSystemTimeProvider();
 builder.Services.AddSingleton<ActivityRecorder>();
 builder.Services.AddSingleton<AcquisitionHealthMonitor>();
@@ -218,6 +227,7 @@ if (codexAnalyticsEnabled)
     app.MapCodexAnalytics();
 if (operationsEnabled)
 {
+    app.MapBaselines(builder.Configuration.GetValue("Operations:CodexMonitor:LocalHttpsPort", 54109));
     app.MapOperationsCenter();
     app.MapOperationsOverview();
     app.MapPhysicalDisplay();
