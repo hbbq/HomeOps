@@ -3,6 +3,9 @@ namespace HomeOps.Api.Acquisition;
 public sealed class SmartThingsOptions
 {
     public bool Enabled { get; set; }
+    public string HubAddress { get; set; } = "";
+    public string HubCertificateSha256 { get; set; } = "";
+    public int DeviceQuietHours { get; set; } = 24;
     public string AuthenticationMode { get; set; } = "OAuth";
     public string BaseUrl { get; set; } = "https://api.smartthings.com/v1/";
     public string Token { get; set; } = string.Empty;

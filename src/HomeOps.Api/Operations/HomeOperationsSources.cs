@@ -309,7 +309,7 @@ internal static class OperationsMeasurements
                     !SmartThingsStabilizationPolicy.CrossesTemperatureDeadband(observation.Value,
                         point.Value, point.Unit, temperatureDeadband!.Value);
 
-                // A recent SmartThings status read confirms what its API currently reports.
+                // A status read or a mapped stream event confirms the individual point.
                 // Power and energy need a recent provider timestamp to represent a live rate or total.
                 var freshnessTime = smartThings && point.Kind is not ("power" or "energy")
                     ? observation.ConfirmedAt : observation.SourceReportedAt;
@@ -326,7 +326,9 @@ internal static class OperationsMeasurements
             else
             {
                 stale = true;
-                status = smartThings
+                status = health.Streaming
+                    ? health.Status == "offline" ? "stream-disconnected" : "awaiting-event"
+                    : smartThings
                     ? health.ListedDevices is { } listed && !listed.Contains(point.DeviceId)
                         ? "device-not-listed"
                         : health.ReadDevices?.Contains(point.DeviceId) == true ? "not-reported" : "read-failed"

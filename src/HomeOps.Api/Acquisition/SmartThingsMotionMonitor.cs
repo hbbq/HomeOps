@@ -47,6 +47,19 @@ public sealed class SmartThingsMotionMonitor
 
     internal SmartThingsMotionObservation Snapshot() => Volatile.Read(ref _observation);
 
+    internal void ObserveStream(SmartThingsStreamEvent item)
+    {
+        if (item.DeviceId is not { } id || !Matches(id.ToString()) || item.PointKey != _pointKey)
+            return;
+
+        var active = item.Value == 1;
+        var time = SmartThingsMotionHistory.NormalizeTime(item.ReportedAt ?? item.At, item.At);
+        Publish(current => AcceptRaw(current with
+        {
+            Status = "fresh", Active = active, ConfirmedAt = item.At, Reason = null
+        }, active ? time : null, item.At));
+    }
+
     internal Task WaitForChangeAsync(CancellationToken token) => _changed.WaitAsync(token);
 
     internal void ReportUnavailable(string reason)

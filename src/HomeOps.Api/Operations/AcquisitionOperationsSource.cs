@@ -9,7 +9,8 @@ internal sealed class AcquisitionOperationsSource(
     IOptions<AcquisitionOptions> acquisitionSettings,
     IOptions<SmartThingsOptions> smartThings,
     IOptions<SmhiWeatherOptions> weather,
-    TimeProvider clock) : IOperationsSource
+    TimeProvider clock,
+    SmartThingsStreamHealth? streamHealth = null) : IOperationsSource
 {
     public string Key => "acquisition";
     public OperationsSourceOptions Options => settings.Value.Acquisition;
@@ -18,10 +19,16 @@ internal sealed class AcquisitionOperationsSource(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var now = clock.GetUtcNow();
+        var stream = streamHealth?.Snapshot(now);
         AcquisitionIntegration[] integrations =
         [
-            Create("smartThings", smartThings.Value.Enabled, health.Get("smartthings"),
-                TimeSpan.FromSeconds(Math.Clamp(acquisitionSettings.Value.IntervalSeconds, 1, 86_400)), now),
+            stream == null ? Create("smartThings", smartThings.Value.Enabled, health.Get("smartthings"),
+                TimeSpan.FromSeconds(Math.Clamp(acquisitionSettings.Value.IntervalSeconds, 1, 86_400)), now)
+                : new AcquisitionIntegration("smartThings",
+                    stream.Connected ? stream.StorageFailureSince == null ? "online" : "partial" : "offline",
+                    stream.LastAttemptAt, stream.LastFrameAt ?? stream.LastConnectedAt, stream.LastMeasurementAt,
+                    health.Get("smartthings")?.LastObservationAt, stream.Fault ?? (stream.StorageFailureSince != null ? "storage" : null),
+                    0, stream.Connected && stream.StorageFailureSince == null ? 0 : 1),
             Create("smhi", weather.Value.Enabled, health.Get("smhi"),
                 TimeSpan.FromMinutes(Math.Clamp(weather.Value.PollingIntervalMinutes, 1, 1440)), now)
         ];
@@ -33,8 +40,9 @@ internal sealed class AcquisitionOperationsSource(
             _ => "unknown"
         }, StringComparer.Ordinal);
 
+        if (stream != null) signals.Remove("smartThings"); // Stream episodes have their own grace periods.
         var changeKey = string.Join('|', integrations.Select(x => $"{x.Id}:{x.Status}:{x.Fault}"));
-        return Task.FromResult(new OperationsReading(new AcquisitionOperationsData(integrations), now, changeKey,
+        return Task.FromResult(new OperationsReading(new AcquisitionOperationsData(integrations) { Stream = stream }, now, changeKey,
             HealthSignals: signals));
     }
 
@@ -55,7 +63,10 @@ internal sealed class AcquisitionOperationsSource(
     }
 }
 
-internal sealed record AcquisitionOperationsData(IReadOnlyList<AcquisitionIntegration> Integrations);
+internal sealed record AcquisitionOperationsData(IReadOnlyList<AcquisitionIntegration> Integrations)
+{
+    public SmartThingsStreamDiagnostics? Stream { get; init; }
+}
 
 internal sealed record AcquisitionIntegration(
     string Id,

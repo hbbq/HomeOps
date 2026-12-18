@@ -35,7 +35,7 @@ internal sealed class OperationsOptions
         IntervalSeconds = 600, TimeoutSeconds = 25, StaleAfterSeconds = 3600
     };
 
-    public OperationsSourceOptions Acquisition { get; set; } = new()
+    public AcquisitionOperationsOptions Acquisition { get; set; } = new()
     {
         IntervalSeconds = 15, TimeoutSeconds = 5, StaleAfterSeconds = 60
     };
@@ -128,6 +128,14 @@ internal class OperationsSourceOptions
     public int IntervalSeconds { get; set; } = 30;
     public int TimeoutSeconds { get; set; } = 10;
     public int StaleAfterSeconds { get; set; } = 120;
+}
+
+internal sealed class AcquisitionOperationsOptions : OperationsSourceOptions
+{
+    public int StreamDisconnectMinutes { get; set; } = 5;
+    public int StreamAuthenticationFailureMinutes { get; set; } = 5;
+    public int StreamSilenceMinutes { get; set; } = 60;
+    public int StreamFaultMinutes { get; set; } = 5;
 }
 
 internal sealed class PathOperationsSourceOptions : OperationsSourceOptions

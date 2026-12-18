@@ -1,6 +1,6 @@
 # HomeOps
 
-HomeOps v1 is a small ASP.NET Core service that collects home measurements, stores their history in SQL Server, and exposes read-only HTTP endpoints. It includes a simulator plus optional SmartThings and SMHI weather polling sources, which can run at the same time.
+HomeOps collects home measurements, stores their history in SQL Server and exposes HTTP endpoints. The simulator, local SmartThings event stream and SMHI weather polling can run together.
 
 HomeOps hosts the optional [Operations Center 1.0 Overview](http://localhost:54110/operations/overview) on the BQ host. The [Operations Center guide](docs/OPERATIONS_CENTER.md) covers the recommended display, alternative routes, data sources, configuration and operation.
 
@@ -18,13 +18,15 @@ All enabled sources run immediately after startup. Sources without their own int
 
 ### SmartThings
 
-SmartThings uses polling and a SmartThings API Access App with OAuth 2.0. It automatically discovers all devices the owner authorizes; device IDs do not need to be configured. Access tokens are renewed automatically, including durable replacement of rotated refresh tokens.
+HomeOps receives Edge driver events from the existing hub over certificate-pinned HTTPS SSE. The only SmartThings cloud dependency in normal operation is OAuth renewal. The local collector uses existing SQL device and point mappings. It never enumerates cloud devices or automatically creates points. See [local discovery](docs/smartthings-local-discovery.md) for wire examples and limitations.
 
 Register an API Access App with the read-only `r:devices:*` scope and an HTTPS redirect URI ending in `/smartthings/oauth/callback`. Configure its credentials outside source control and mount a separate durable directory for ASP.NET Core data-protection keys:
 
 ```powershell
 $env:SmartThings__Enabled = "true"
 $env:SmartThings__AuthenticationMode = "OAuth"
+$env:SmartThings__HubAddress = "<private IPv4>"
+$env:SmartThings__HubCertificateSha256 = "<64 hexadecimal digits from the verified hub certificate>"
 $env:SmartThings__ClientId = "<client-id>"
 $env:SmartThings__ClientSecret = "<client-secret>"
 $env:SmartThings__RedirectUri = "https://homeops.example/smartthings/oauth/callback"
@@ -33,15 +35,15 @@ $env:SmartThings__DataProtectionKeysPath = "C:\homeops-secrets\data-protection"
 
 Start HomeOps, then visit `/admin/smartthings/authorize` from the private owner/admin network. That endpoint redirects to SmartThings consent; only the callback needs to be publicly reachable. If a reverse proxy exposes HomeOps, it must deny public access to `/admin/smartthings/authorize` while allowing `/smartthings/oauth/callback`. HomeOps stores a hashed, ten-minute, single-use OAuth state and accepts a callback only once. After consent, encrypted access and refresh tokens are stored in SQL Server. The data-protection key directory must be persistent, backed up separately from the database, writable by the application user, and unavailable to untrusted users. Losing either the database or matching key ring requires reauthorization.
 
-Refresh starts five minutes before access-token expiry and is serialized within the single HomeOps instance. An API 401 forces one refresh and retries that GET once. An invalid/revoked refresh token, an undecryptable credential, or a failed refresh marks authorization as requiring owner action; polling reports the condition without exposing credentials. Revisit `/admin/smartthings/authorize` to recover. HomeOps does not implement SmartThings lifecycle webhooks.
+An already authorized installation reuses the encrypted token pair. HomeOps reopens the stream five minutes before expiry and renews using the existing OAuth provider. HTTP 401 or 403 triggers one refresh and retry. A revoked grant or lost key ring requires owner authorization. Transient errors use bounded exponential retry with jitter (1–120 seconds). The collector ends a stalled read after ten minutes. PAT mode and CLI credential files are not used.
 
-For a temporary migration period, the old PAT is available explicitly with `SmartThings__AuthenticationMode=Pat` and `SmartThings__Token=<token>`. PAT mode does not renew credentials and is not suitable for continuous production operation. Never put tokens or client secrets in `appsettings.json` or an image layer.
+The endpoint is `https://<hub>:9495/drivers/logs`. Verify the LAN address and SHA-256 leaf certificate digest independently when commissioning or rotating a certificate. On pin mismatch, expiry or an invalid private address the connection fails closed. Keep these settings in user secrets or deployment configuration. A stream interruption can lose events. There is no startup snapshot or replay. Stored values remain available, and Operations marks individual points unconfirmed until observed again.
 
-Optional settings are `SmartThings__BaseUrl` (default `https://api.smartthings.com/v1/`), `SmartThings__TimeoutSeconds` (default 15), `SmartThings__MaxConcurrentDeviceReads` (default 4, clamped to 1-16), `SmartThings__RefreshSkewMinutes` (default 5), and `SmartThings__AuthorizationStateLifetimeMinutes` (default 10). The authorization and token endpoint URLs are configurable for compatible/test environments.
+`GET /api/operations` exposes `sources.acquisition.data.stream` with session times, OAuth expiry, activity, errors, reconnect attempts, unsupported capabilities and unobserved point IDs. Counters and confirmation times reset on service restart. Under `Operations:Acquisition`, `StreamDisconnectMinutes`, `StreamAuthenticationFailureMinutes` and `StreamFaultMinutes` default to 5, and `StreamSilenceMinutes` defaults to 60. `SmartThings:DeviceQuietHours` defaults to 24 for temperature-reporting devices. Diagnostics count accepted reports even when the value is unchanged. Confirmed Attention episodes publish and resolve stable BQ Mobile conditions. `Operations:Mobile:Push:SmartThingsHealth` controls push delivery.
 
-SmartThings motion and temperature are stabilized before they appear in `GET /api/measurements/latest`. Active motion is exposed immediately and remains active until HomeOps has observed no further active state for `SmartThings__MotionHoldSeconds` (default 120 seconds). Every active observation restarts the hold, and the eventual inactive value is published even if no poll occurs at expiry. Temperature changes smaller than `SmartThings__TemperatureDeadbandCelsius` (default 0.3 °C) relative to the last exposed value are suppressed; crossing the threshold publishes the new value and makes it the new baseline. Fahrenheit points use the equivalent converted threshold. Both settings must be greater than zero.
+SmartThings motion and temperature are stabilized before publication in `GET /api/measurements/latest`. Active motion appears immediately. Each active observation restarts `SmartThings:MotionHoldSeconds` (configured 180 seconds), then the existing hold timer publishes inactive. `SmartThings:TemperatureDeadbandCelsius` (configured 0.5 °C) suppresses smaller changes relative to the last exposed value, with equivalent conversion for Fahrenheit. Both settings must be positive.
 
-On every poll, HomeOps follows the SmartThings device-list pagination and then queries every discovered device through its full-status endpoint. This picks up devices added to or removed from an authorized location without a configuration change. HomeOps ingests numeric values and supported sensor states for these capability attributes:
+The local collector recognizes the following capability attributes when emitted by a driver and mapped in SQL. A switch on/off event cannot supply a power reading.
 
 - `temperatureMeasurement/temperature`
 - `relativeHumidityMeasurement/humidity`
@@ -53,9 +55,9 @@ On every poll, HomeOps follows the SmartThings device-list pagination and then q
 
 Point keys have the form `component/capability/attribute`, so the same capability on different device components remains distinct. Attribute timestamps and units are preserved when present; collection time is used when the timestamp is absent or invalid. Motion and contact are exposed as boolean points without units. Other non-numeric values, unknown sensor states, and unlisted capabilities are ignored.
 
-SmartThings contact points also expose nullable `lastOpened` and `lastClosed` in `GET /api/measurements/latest` (unknown values are omitted). These are independent maxima of matching device/component `contactSensor/contact` history events, using millisecond epochs when available. They can advance even when the current boolean value remains unchanged. Status timestamps never initialize them; missing, invalid, or older history never clears or rolls them back.
+SmartThings contacts preserve `lastOpened` and `lastClosed`. Only an observed transition between consecutive valid states in one uninterrupted session can advance a timestamp. The first state after a gap establishes a baseline. No historical transitions are inferred or fetched from the cloud.
 
-Contact history uses the existing authenticated client and reads at most four pages of 100 events per device per poll, including pages with no contact events. The initial bootstrap walks available history over as many polls as necessary. A continuation and scan start are stored with the recovered maxima; completed coverage advances only after reaching the end or the previous coverage boundary. Subsequent scans start at recent history and stop at the previous completed scan time with five minutes of overlap for delayed visibility. Failures retain prior progress and do not prevent current-status ingestion. No history events are replayed into raw/exposed measurements, motion holds, or temperature stabilization. Provider retention and events delayed beyond the overlap can still limit recovery.
+The collector preserves `smartthings` source IDs, full device UUIDs and component keys. New devices require deliberate mapping. Changes to Edge driver log formatting may require parser updates.
 
 By default, HomeOps stores a new raw history row only when a point's numeric value differs from its latest stored value. This avoids repeated unchanged simulator and SmartThings observations. SmartThings stabilization does not discard those changed raw rows: point history retains provider values and timestamps for diagnostics, while `/api/measurements/latest` reads the separately persisted exposed state. Sources whose observations have provider timestamps can opt into the timestamp-based history semantics described below for SMHI.
 

@@ -63,20 +63,13 @@ if (builder.Configuration.GetValue("Simulator:Enabled", true))
 if (builder.Configuration.GetValue("SmartThings:Enabled", false))
 {
     var smartThings = builder.Configuration.GetSection("SmartThings").Get<SmartThingsOptions>() ?? new();
-    var patMode = string.Equals(smartThings.AuthenticationMode, "Pat", StringComparison.OrdinalIgnoreCase);
     var oauthMode = string.Equals(smartThings.AuthenticationMode, "OAuth", StringComparison.OrdinalIgnoreCase);
-    if (!patMode && !oauthMode)
+    if (!oauthMode || smartThings.DeviceQuietHours is < 1 or > 8760)
     {
-        throw new InvalidOperationException("SmartThings:AuthenticationMode must be OAuth or Pat.");
+        throw new InvalidOperationException("The SmartThings stream requires OAuth and DeviceQuietHours between 1 and 8760.");
     }
 
-    if (patMode && string.IsNullOrWhiteSpace(smartThings.Token))
-    {
-        throw new InvalidOperationException("SmartThings:Token is required in deprecated Pat mode.");
-    }
-
-    if (oauthMode &&
-        (string.IsNullOrWhiteSpace(smartThings.ClientId) ||
+    if (string.IsNullOrWhiteSpace(smartThings.ClientId) ||
          string.IsNullOrWhiteSpace(smartThings.ClientSecret) ||
          !Uri.TryCreate(smartThings.RedirectUri, UriKind.Absolute, out var redirectUri) || redirectUri.Scheme != Uri.UriSchemeHttps ||
          redirectUri.AbsolutePath != "/smartthings/oauth/callback" ||
@@ -84,7 +77,7 @@ if (builder.Configuration.GetValue("SmartThings:Enabled", false))
          !Uri.TryCreate(smartThings.TokenUrl, UriKind.Absolute, out var tokenUri) || tokenUri.Scheme != Uri.UriSchemeHttps ||
          smartThings.RefreshSkewMinutes < 0 ||
          smartThings.AuthorizationStateLifetimeMinutes <= 0 ||
-         string.IsNullOrWhiteSpace(smartThings.DataProtectionKeysPath)))
+         string.IsNullOrWhiteSpace(smartThings.DataProtectionKeysPath))
     {
         throw new InvalidOperationException(
             "SmartThings OAuth requires ClientId, ClientSecret, HTTPS endpoint URLs, an HTTPS RedirectUri ending in " +
@@ -92,25 +85,17 @@ if (builder.Configuration.GetValue("SmartThings:Enabled", false))
     }
 
     var dataProtection = builder.Services.AddDataProtection().SetApplicationName("HomeOps");
-    if (oauthMode)
-    {
-        dataProtection.PersistKeysToFileSystem(new DirectoryInfo(Path.GetFullPath(smartThings.DataProtectionKeysPath)));
-    }
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(Path.GetFullPath(smartThings.DataProtectionKeysPath)));
 
     builder.Services.AddSingleton<SmartThingsTokenProvider>();
-    builder.Services.AddTransient<SmartThingsAuthenticationHandler>();
     builder.Services.AddSingleton<SmartThingsOAuthService>();
     builder.Services.AddHttpClient("SmartThingsOAuth", client =>
-        client.Timeout = TimeSpan.FromSeconds(Math.Max(1, smartThings.TimeoutSeconds)));
-    builder.Services.AddHttpClient("SmartThings", (serviceProvider, client) =>
-    {
-        var options = serviceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<SmartThingsOptions>>().Value;
-        var baseUrl = options.BaseUrl.EndsWith('/') ? options.BaseUrl : $"{options.BaseUrl}/";
-        client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
-        client.Timeout = TimeSpan.FromSeconds(Math.Max(1, options.TimeoutSeconds));
-    }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
-      .AddHttpMessageHandler<SmartThingsAuthenticationHandler>();
-    builder.Services.AddSingleton<IMeasurementSource, SmartThingsMeasurementSource>();
+        client.Timeout = TimeSpan.FromSeconds(Math.Max(1, smartThings.TimeoutSeconds)))
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    builder.Services.AddSingleton<SmartThingsLocalStream>();
+    builder.Services.AddSingleton<SmartThingsLocalWriter>();
+    builder.Services.AddSingleton<SmartThingsStreamHealth>();
+    builder.Services.AddHostedService<SmartThingsStreamService>();
 }
 
 if (builder.Configuration.GetValue("SmhiWeather:Enabled", false))

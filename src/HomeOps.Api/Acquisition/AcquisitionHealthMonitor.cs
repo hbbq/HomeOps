@@ -46,6 +46,27 @@ public sealed class AcquisitionHealthMonitor
 
     internal AcquisitionHealth? Get(string source) => _sources.GetValueOrDefault(source);
 
+    internal void StreamUpdate(SmartThingsStreamDiagnostics state, SmartThingsStreamEvent item)
+    {
+        var previous = Get("smartthings");
+        var observations = previous?.Observations.ToDictionary() ?? new Dictionary<MeasurementIdentity, PointConfirmation>();
+        // A live stream never supplies a snapshot. Preserve the last known confirmations
+        // but require each point to report again after a gap before calling it current.
+        var returned = state.Connected && previous != null ? previous.Returned.ToHashSet() : [];
+        if (item.Kind == "stored")
+        {
+            var key = new MeasurementIdentity(item.DeviceId!.Value.ToString(), item.PointKey!);
+            observations[key] = new(item.At, item.ReportedAt, item.Value!.Value);
+            returned.Add(key);
+        }
+        var fault = state.Fault ?? (state.StorageFailureSince.HasValue ? "storage" : null);
+        _sources["smartthings"] = new AcquisitionHealth(
+            !state.Connected ? "offline" : fault == null ? "online" : "partial",
+            item.At, state.Connected ? item.At : previous?.LastContactAt,
+            state.LastMeasurementAt, item.Kind == "stored" ? item.ReportedAt ?? item.At : previous?.LastObservationAt,
+            fault, 0, fault is null ? 0 : 1, observations, returned, null, null, null) { Streaming = true };
+    }
+
     internal void Record(string source, DateTimeOffset attemptedAt, DateTimeOffset completedAt,
         AcquisitionReadResult result, bool persisted)
     {
@@ -100,4 +121,7 @@ internal sealed record AcquisitionHealth(
     IReadOnlySet<MeasurementIdentity> Returned,
     IReadOnlySet<string>? ListedDevices,
     IReadOnlySet<string>? ReadDevices,
-    IReadOnlySet<string>? ReadPoints);
+    IReadOnlySet<string>? ReadPoints)
+{
+    internal bool Streaming { get; init; }
+}

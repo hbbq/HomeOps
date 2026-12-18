@@ -12,6 +12,7 @@ internal sealed record MobilePost(string Kind, string Id, string Source, string 
         "roborock:s5" => "CleaningActive",
         _ when Id.StartsWith("snapmaker:", StringComparison.Ordinal) => "PrintCompleted",
         _ when Id.StartsWith("roborock:", StringComparison.Ordinal) => "CleaningCompleted",
+        _ when Id.StartsWith(MobileSmartThings.IdPrefix, StringComparison.Ordinal) => "SmartThingsHealth",
         _ => "QuotaReset"
     };
 }
@@ -21,6 +22,7 @@ internal sealed class MobilePublisher(OperationsCollector collector, IHttpClient
 {
     private readonly MobileDevices devices = new();
     private readonly MobileQuotas quotas = new();
+    private readonly MobileSmartThings smartThings = new();
     private readonly Dictionary<string, MobilePost> pending = new();
     private DateTimeOffset? codexObserved;
     private bool? waiting;
@@ -43,6 +45,7 @@ internal sealed class MobilePublisher(OperationsCollector collector, IHttpClient
                         : devices.Observe(key, sample, now, staleAfter);
                     foreach (var post in updates) Queue(post);
                 }
+                foreach (var post in smartThings.Observe(collector.MobileSmartThingsReadings(now))) Queue(post);
                 await DeliverAsync(http, now, stoppingToken);
             }
             catch (Exception error) when (!stoppingToken.IsCancellationRequested)
@@ -87,7 +90,7 @@ internal sealed class MobilePublisher(OperationsCollector collector, IHttpClient
             using var response = await http.PostAsJsonAsync(post.Kind, new
             {
                 post.Id, post.Source, post.Title, post.Body, post.Timestamp, post.FreshUntil, post.Progress, post.Eta,
-                priority = preference == "CodexInput" ? "attention" : "normal",
+                priority = preference is "CodexInput" or "SmartThingsHealth" ? "attention" : "normal",
                 push = config.GetValue<bool>($"Operations:Mobile:Push:{preference}")
             }, token);
             if (!response.IsSuccessStatusCode && (int)response.StatusCode is >= 400 and < 500 and not 429)

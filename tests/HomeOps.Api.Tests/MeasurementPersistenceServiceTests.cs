@@ -197,6 +197,94 @@ public sealed class MeasurementPersistenceServiceTests
         Assert.Equal(progress.ScanStartedAt, device.ContactHistoryScanStartedAt);
     }
 
+    [Fact]
+    public async Task LocalWriter_UsesExistingIdentityAndDeadbandAndRejectsLateReports()
+    {
+        var fixture = new PersistenceFixture();
+        var deviceId = Guid.NewGuid();
+        var sample = fixture.Sample("smartthings", "main/temperatureMeasurement/temperature", 20m, fixture.Timestamp)
+            with { DeviceId = deviceId.ToString("D").ToUpperInvariant(), Kind = "temperature", Unit = "C" };
+        await fixture.Service.PersistAsync([sample], CancellationToken.None);
+        var writer = new SmartThingsLocalWriter(fixture.Service);
+        var first = new SmartThingsStreamEvent("measurement", fixture.Timestamp.AddSeconds(1),
+            DeviceId: deviceId, PointKey: sample.PointKey, Value: 20.2m, Unit: "°C");
+        var repeatedValue = first with { At = first.At.AddSeconds(2) };
+
+        Assert.Equal("unmapped", await writer.WriteAsync(first with { DeviceId = Guid.NewGuid() }, CancellationToken.None));
+        Assert.Equal("unmapped", await writer.WriteAsync(first with { PointKey = "other/temperatureMeasurement/temperature" }, CancellationToken.None));
+        Assert.Equal("invalid", await writer.WriteAsync(first with { Unit = "F" }, CancellationToken.None));
+        Assert.Equal("stored", await writer.WriteAsync(first, CancellationToken.None));
+        Assert.Equal("stored", await writer.WriteAsync(repeatedValue, CancellationToken.None));
+        Assert.Equal("stale", await writer.WriteAsync(first with { At = first.At.AddSeconds(1), Value = 18m }, CancellationToken.None));
+        Assert.Equal("stale", await writer.WriteAsync(repeatedValue, CancellationToken.None));
+        Assert.Equal("stored", await writer.WriteAsync(first with { At = first.At.AddSeconds(3), Value = 20.4m }, CancellationToken.None));
+
+        await using var db = fixture.CreateDbContext();
+        Assert.Equal(sample.DeviceId, Assert.Single(await db.Devices.ToListAsync()).SourceDeviceId);
+        Assert.Equal(sample.Unit, Assert.Single(await db.MeasurementPoints.ToListAsync()).Unit);
+        Assert.Equal([20m, 20.2m, 20.4m], await db.Measurements.OrderBy(x => x.Id).Select(x => x.Value).ToListAsync());
+        Assert.Equal([20m, 20.4m], await db.ExposedMeasurements.OrderBy(x => x.Id).Select(x => x.Value).ToListAsync());
+    }
+
+    [Fact]
+    public async Task LocalWriter_UpdatesContactMaximaOnlyAfterSameSessionChanges()
+    {
+        var fixture = new PersistenceFixture();
+        var deviceId = Guid.NewGuid();
+        var opened = fixture.Timestamp.AddMinutes(-2);
+        var closed = fixture.Timestamp.AddMinutes(-1);
+        var progress = new ContactHistoryProgress(fixture.Timestamp);
+        var sample = fixture.Sample("smartthings", "main/contactSensor/contact", 0m, fixture.Timestamp)
+            with { DeviceId = deviceId.ToString("D"), ContactHistory = new ContactHistoryUpdate(opened, closed, progress) };
+        await fixture.Service.PersistAsync([sample], CancellationToken.None);
+        var writer = new SmartThingsLocalWriter(fixture.Service);
+        var first = new SmartThingsStreamEvent("measurement", fixture.Timestamp.AddSeconds(1),
+            DeviceId: deviceId, PointKey: sample.PointKey, Value: 1m);
+        var second = first with { At = first.At.AddSeconds(1), Value = 0m };
+        var reconnect = first with { At = first.At.AddSeconds(2) };
+
+        Assert.Equal("stored", await writer.WriteAsync(first, CancellationToken.None));
+        Assert.Equal("stored", await writer.WriteAsync(second, CancellationToken.None));
+        writer.ResetSession();
+        Assert.Equal("stale", await writer.WriteAsync(first, CancellationToken.None));
+        Assert.Equal("stored", await writer.WriteAsync(reconnect, CancellationToken.None));
+
+        await using var db = fixture.CreateDbContext();
+        var point = Assert.Single(await db.MeasurementPoints.ToListAsync());
+        Assert.Equal(opened, point.LastOpened);
+        Assert.Equal(second.At, point.LastClosed);
+        Assert.Equal(progress.CheckedAt, Assert.Single(await db.Devices.ToListAsync()).ContactHistoryCheckedAt);
+        Assert.Equal([0m, 1m, 0m, 1m], await db.ExposedMeasurements.OrderBy(x => x.Id).Select(x => x.Value).ToListAsync());
+    }
+
+    [Fact]
+    public async Task LocalWriter_MotionHoldIgnoresReplaysAcrossReconnects()
+    {
+        var fixture = new PersistenceFixture();
+        var deviceId = Guid.NewGuid();
+        var sample = fixture.Sample("smartthings", "main/motionSensor/motion", 0m, fixture.Timestamp)
+            with { DeviceId = deviceId.ToString("D") };
+        await fixture.Service.PersistAsync([sample], CancellationToken.None);
+        var writer = new SmartThingsLocalWriter(fixture.Service);
+        fixture.TimeProvider.Advance(TimeSpan.FromSeconds(30));
+        var active = new SmartThingsStreamEvent("measurement", fixture.TimeProvider.GetUtcNow(),
+            DeviceId: deviceId, PointKey: sample.PointKey, Value: 1m, ReportedAt: fixture.Timestamp.AddSeconds(1));
+        Assert.Equal("stored", await writer.WriteAsync(active, CancellationToken.None));
+        var newActive = active with { ReportedAt = active.ReportedAt!.Value.AddSeconds(1) };
+        fixture.TimeProvider.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal("stored", await writer.WriteAsync(newActive with { At = fixture.TimeProvider.GetUtcNow() }, CancellationToken.None));
+        var expectedHold = fixture.TimeProvider.GetUtcNow().AddMinutes(2);
+
+        writer.ResetSession();
+        fixture.TimeProvider.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal("stale", await writer.WriteAsync(newActive with { At = fixture.TimeProvider.GetUtcNow() }, CancellationToken.None));
+
+        await using var db = fixture.CreateDbContext();
+        Assert.Equal(expectedHold, Assert.Single(await db.MotionHolds.ToListAsync()).DueAt);
+        Assert.Equal([0m, 1m], await db.Measurements.OrderBy(x => x.Id).Select(x => x.Value).ToListAsync());
+        Assert.Equal([0m, 1m], await db.ExposedMeasurements.OrderBy(x => x.Id).Select(x => x.Value).ToListAsync());
+    }
+
     private sealed class PersistenceFixture
     {
         private readonly DbContextOptions<HomeOpsDbContext> _dbOptions =

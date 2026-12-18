@@ -34,6 +34,9 @@ internal sealed class OperationsCollector(
     internal CodexDeveloperSummary DeveloperCodexSummary(DateTimeOffset now) =>
         codexMonitor?.ReadDeveloperSummary(now) ?? CodexDeveloperSummary.Unknown;
 
+    internal IReadOnlyList<SmartThingsAttentionReading> MobileSmartThingsReadings(DateTimeOffset now) =>
+        attention?.SmartThingsReadings(now) ?? [];
+
     internal CodexTelemetrySummary CodexSummary()
     {
         var now = clock.GetUtcNow();

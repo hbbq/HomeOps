@@ -24,9 +24,10 @@ internal static partial class AttentionRules
                 {
                     var bad = point.Stale || point.ObservationStatus is "failed" or "missing";
                     var marker = bad ? point.AcquisitionAttemptAt : confirmed;
+                    var awaitingStream = point.ObservationStatus is "awaiting-event" or "stream-disconnected";
                     Add("sensor", entity, "Temperaturvärde saknas eller är inaktuellt",
-                        marker == null || !bad && point.ObservationStatus != "confirmed" ? "unknown" : Flag(bad),
-                        point.DeviceName, marker: marker, coverage: bad ? "limited" : null);
+                        awaitingStream || marker == null || !bad && point.ObservationStatus != "confirmed" ? "unknown" : Flag(bad),
+                        point.DeviceName, marker: marker, coverage: bad && !awaitingStream ? "limited" : null);
                 }
             }
         }
@@ -35,13 +36,17 @@ internal static partial class AttentionRules
         {
             foreach (var row in acquisition.Integrations)
             {
-                var signal = row.Status switch
+                var signal = (row.Id, acquisition.Stream, row.Status) switch
                 {
-                    "offline" or "partial" => "bad", "online" => "good", "disabled" => "na", _ => "unknown"
+                    ("smartThings", not null, _) => "good",
+                    (_, _, "offline" or "partial") => "bad",
+                    (_, _, "online") => "good", (_, _, "disabled") => "na", _ => "unknown"
                 };
                 Add("acquisition", row.Id, "Insamling ofullständig", signal, row.Id,
-                    marker: row.LastAttemptAt, coverage: signal == "bad" ? "limited" : null, freshFor: row.FreshFor);
+                    marker: row.Id == "smartThings" && acquisition.Stream is not null ? entry.LastObservationAt : row.LastAttemptAt,
+                    coverage: signal == "bad" ? "limited" : null, freshFor: row.FreshFor);
             }
+            SmartThingsStream(acquisition.Stream);
         }
 
         public void Warnings(SmhiWarningsData data)

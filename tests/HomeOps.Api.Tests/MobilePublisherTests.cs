@@ -14,7 +14,8 @@ public sealed class MobilePublisherTests
     private static MobilePublisher Publisher() => new(null!, null!, new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?> {
             ["Operations:Mobile:Push:CodexInput"] = "true",
-            ["Operations:Mobile:Push:PrintCompleted"] = "true"
+            ["Operations:Mobile:Push:PrintCompleted"] = "true",
+            ["Operations:Mobile:Push:SmartThingsHealth"] = "true"
         }).Build(), TimeProvider.System, NullLogger<MobilePublisher>.Instance);
 
     [Fact]
@@ -42,6 +43,21 @@ public sealed class MobilePublisherTests
         await publisher.DeliverAsync(http, next, default);
         Assert.Equal("/local/resolve", sink.Items.Last().Path);
         Assert.Equal("codex:awaiting-input", sink.Items.Last().Json.GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task SmartThingsConditionsUseTheConfiguredAttentionPushPreference()
+    {
+        using var publisher = Publisher();
+        var sink = new Sink();
+        using var http = new HttpClient(sink) { BaseAddress = new("http://127.0.0.1:54136/local/") };
+        publisher.Queue(new("condition", "smartthings:smartThingsDisconnected:acquisition:stream", "SmartThings",
+            "SmartThings local stream disconnected", "", Now, Now.AddMinutes(1)));
+        await publisher.DeliverAsync(http, Now, default);
+        var entry = Assert.Single(sink.Items);
+        Assert.Equal("/local/condition", entry.Path);
+        Assert.Equal("attention", entry.Json.GetProperty("priority").GetString());
+        Assert.True(entry.Json.GetProperty("push").GetBoolean());
     }
 
     [Fact]

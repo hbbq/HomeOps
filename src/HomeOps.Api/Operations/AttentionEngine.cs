@@ -236,6 +236,30 @@ internal sealed class AttentionEngine
         return new(sorted, complete && coverage.Count != 0, sorted.Length, coverage, transitions);
     }
 
+    internal IReadOnlyList<SmartThingsAttentionReading> SmartThingsReadings(DateTimeOffset now)
+    {
+        var state = _published.State;
+        var readings = new Dictionary<string, SmartThingsAttentionReading>(StringComparer.Ordinal);
+        foreach (var episode in state.Closed)
+        {
+            if (!AttentionRules.IsSmartThingsStreamRule(episode.Opening.Rule) || episode.RecoveredAt is not { } recovered ||
+                recovered > now || recovered < now - _retention) continue;
+            var id = episode.Opening.Id;
+            if (!readings.TryGetValue(id, out var previous) || recovered > previous.Timestamp)
+                readings[id] = new(episode.Latest, recovered);
+        }
+        foreach (var (id, entry) in state.Entries)
+        {
+            if (entry.Active is not { } active || !AttentionRules.IsSmartThingsStreamRule(entry.Observation.Rule)) continue;
+            readings.Remove(id);
+            var latest = active.Latest.LastObservedAt;
+            var freshUntil = latest + entry.Observation.Validity;
+            if (latest <= now && freshUntil > now && entry.Observation.Signal is "bad" or "hold")
+                readings[id] = new(active.Latest, latest, freshUntil);
+        }
+        return readings.Values.ToArray();
+    }
+
     private static OperationsEvent[] BuildEvents(AttentionCheckpoint state) =>
         state.Entries.Values.Where(entry => entry.Active is not null)
             .Select(entry => entry.Active!).Concat(state.Closed)

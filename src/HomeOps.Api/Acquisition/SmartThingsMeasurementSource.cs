@@ -268,6 +268,16 @@ public sealed class SmartThingsMeasurementSource(
         return samples;
     }
 
+    internal static bool Supports(string capability, string attribute) =>
+        SupportedMeasurements.ContainsKey((capability, attribute));
+
+    internal static bool TryNormalizeValue(string capability, string attribute, JsonElement valueElement, out decimal value)
+    {
+        value = default;
+        return SupportedMeasurements.TryGetValue((capability, attribute), out var definition) &&
+            TryGetValue(definition, valueElement, out value);
+    }
+
     private static bool TryGetValue(
         MeasurementDefinition definition,
         JsonElement valueElement,
