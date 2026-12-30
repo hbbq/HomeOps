@@ -10,6 +10,8 @@ public sealed class MeasurementPoint
     public string? Unit { get; set; }
     public DateTimeOffset? LastOpened { get; set; }
     public DateTimeOffset? LastClosed { get; set; }
+    public DateTimeOffset? LocalReceivedAt { get; set; }
+    public DateTimeOffset? LocalReportedAt { get; set; }
     public Device Device { get; set; } = null!;
     public ICollection<Measurement> Measurements { get; set; } = [];
     public ICollection<ExposedMeasurement> ExposedMeasurements { get; set; } = [];

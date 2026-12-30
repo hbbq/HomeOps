@@ -26,7 +26,7 @@ internal sealed class RoborockOperationsSource(
     private string? _previousHistoryState;
     private Task? _mapFetch;
     private DateTimeOffset _mapDue;
-    private int _mapFailures;
+    private readonly RoborockMapRetries _retries = new();
     private int _lanFailures;
     private bool _active;
 
@@ -144,7 +144,7 @@ internal sealed class RoborockOperationsSource(
             var reply = await _lan!.ExchangeAsync("mapReference", null, MaxStatusReply, timeout.Token);
             if (reply.Reference is not { Length: > 0 and <= 1024 } reference || reference.Any(char.IsControl))
             {
-                ScheduleMapRetry(reply, "reference-unavailable");
+                RetryReference(reply);
                 return;
             }
             _cloud ??= new(_options.PythonPath, HelperPath);
@@ -152,8 +152,16 @@ internal sealed class RoborockOperationsSource(
         }
         catch (Exception error) when (IsReadFailure(error))
         {
-            ScheduleMapRetry(null, "reference-unavailable");
+            RetryReference(null);
         }
+    }
+
+    private void RetryReference(RoborockHelperReply? reply)
+    {
+        var delay = _retries.ReferenceFailed(ActiveInterval, reply?.RetryAfterSeconds);
+        _mapDue = clock.GetUtcNow() + delay;
+        if (_retries.ReferenceFailures == 1)
+            logger.LogWarning("Roborock map reference unavailable. Retrying in {Seconds}s", delay.TotalSeconds);
     }
 
     private async Task FetchMapAsync(long run, string reference, CancellationToken stoppingToken)
@@ -171,7 +179,7 @@ internal sealed class RoborockOperationsSource(
                 ScheduleMapRetry(reply, "image-unavailable");
                 return;
             }
-            _mapFailures = 0;
+            _retries.Reset();
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -190,20 +198,14 @@ internal sealed class RoborockOperationsSource(
             "cloud_rate_limited" => "throttled",
             _ => fallback
         };
-        _mapFailures = Math.Min(5, _mapFailures + 1);
-        var retryBase = fallback == "reference-unavailable" ? MapInterval.TotalSeconds : Math.Max(60, MapInterval.TotalSeconds);
-        var backoff = retryBase * (1 << _mapFailures);
-        // The S5 can answer "retry" before a map is available. This is a local
-        // lookup, so resume polling without waiting for the cloud failure backoff.
-        if (reply?.Error == "map_unavailable" && fallback == "reference-unavailable")
-            backoff = Math.Min(backoff, Math.Max(60, MapInterval.TotalSeconds));
+        var backoff = _retries.CloudFailed(MapInterval);
         if (reason == "authentication-required")
             backoff = Math.Max(backoff, 900);
         if (reason == "throttled")
             backoff = Math.Max(backoff, 300);
         _mapDue = clock.GetUtcNow() + TimeSpan.FromSeconds(
             Math.Max(Math.Min(3600, backoff), Math.Clamp(reply?.RetryAfterSeconds ?? 0, 0, 86_400)));
-        if (_mapFailures == 1)
+        if (_retries.CloudFailures == 1)
             logger.LogWarning("Roborock map is unavailable ({Reason})", reason);
     }
 
@@ -223,6 +225,30 @@ internal sealed class RoborockOperationsSource(
         if (_lan is not null)
             await _lan.DisposeAsync();
     }
+}
+
+internal sealed class RoborockMapRetries
+{
+    internal int ReferenceFailures { get; private set; }
+    internal int CloudFailures { get; private set; }
+
+    // The S5 may answer "retry" or time out while preparing a map. Try again
+    // on the next status poll without consuming the cloud retry budget.
+    internal TimeSpan ReferenceFailed(int pollSeconds, int? retryAfter = null)
+    {
+        ReferenceFailures = Math.Min(5, ReferenceFailures + 1);
+        var seconds = Math.Min(30, pollSeconds * (1 << (ReferenceFailures - 1)));
+        return TimeSpan.FromSeconds(Math.Max(seconds, Math.Clamp(retryAfter ?? 0, 0, 86_400)));
+    }
+
+    internal double CloudFailed(TimeSpan interval)
+    {
+        ReferenceFailures = 0;
+        CloudFailures = Math.Min(5, CloudFailures + 1);
+        return Math.Max(60, interval.TotalSeconds) * (1 << CloudFailures);
+    }
+
+    internal void Reset() => ReferenceFailures = CloudFailures = 0;
 }
 
 internal sealed class RoborockOptions : OperationsSourceOptions

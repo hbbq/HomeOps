@@ -8,6 +8,7 @@ internal sealed record AttentionObservation(
     // Escaping each dimension separately keeps IDs reversible and delimiter-safe.
     internal string Id => $"{Uri.EscapeDataString(Rule)}:{Uri.EscapeDataString(Source)}:{Uri.EscapeDataString(Entity)}";
     internal TimeSpan Validity => FreshFor ?? MaxGap;
+    public QuietDeviceEvidence? QuietDevice { get; init; }
 }
 
 internal sealed record AttentionIssue(

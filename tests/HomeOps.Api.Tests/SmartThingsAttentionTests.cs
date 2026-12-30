@@ -51,6 +51,53 @@ public sealed class SmartThingsAttentionTests : IDisposable
     }
 
     [Fact]
+    public void QuietDeviceRefreshesLegacyEpisodeAcrossRestartAndRecoversOnlyOnReceipt()
+    {
+        var at = Start.AddDays(1);
+        var stream = new SmartThingsStreamDiagnostics(Start)
+        {
+            ConnectedSince = Start, DisconnectedSince = null, LastMeasurementAt = at,
+            Devices = [new(12, null, true, true, [23, 24])]
+        };
+        var engine = Open();
+        engine.Apply("acquisition", at, Evaluate(stream, at).Select(row => row.Entity == "12"
+            ? row with { Project = "Device 12", QuietDevice = null } : row).ToArray());
+        var episode = Assert.Single(Project(engine, at).Issues);
+        var mobile = new MobileSmartThings();
+        var original = Assert.Single(mobile.Observe(engine.SmartThingsReadings(at)));
+        Assert.Equal("smartthings:smartThingsQuietDevice:acquisition:12", original.Id);
+
+        engine = Open();
+        var later = at.AddSeconds(15);
+        var device = new SmartThingsDeviceActivity(12, null, true, false, [23, 24],
+            "Motion Sensor Dusch", Start.AddDays(-7), new(0, Start.AddDays(-14)));
+        stream = stream with { StartedAt = later, LastMeasurementAt = later, Devices = [device] };
+        Apply(engine, stream, later);
+        Assert.Equal(episode.EpisodeId, Assert.Single(Project(engine, later).Issues).EpisodeId);
+        var updated = Assert.Single(mobile.Observe(engine.SmartThingsReadings(later)));
+        Assert.Equal(("condition", original.Id), (updated.Kind, updated.Id));
+        Assert.Contains("Motion Sensor Dusch", updated.Title);
+        Assert.Contains("Last recorded change · 10 Dec 11:00 (8d ago)", updated.Body);
+        Assert.Contains("Battery 0% · 3 Dec 11:00 (15d ago)", updated.Body);
+        Assert.Empty(mobile.Observe(engine.SmartThingsReadings(later)));
+        Assert.Single(Project(engine, later).Transitions);
+
+        var resumed = later.AddSeconds(15);
+        Apply(engine, stream with { Devices = [device with { LastMeasurementAt = resumed }] }, resumed);
+        var resolved = Assert.Single(mobile.Observe(engine.SmartThingsReadings(resumed)));
+        Assert.Equal(("resolve", original.Id), (resolved.Kind, resolved.Id));
+        Assert.Empty(Project(engine, resumed).Issues);
+    }
+
+    [Fact]
+    public void ReceiptTakesPrecedenceAndMissingBatteryIsOmitted()
+    {
+        var evidence = new QuietDeviceEvidence(Start, Start.AddDays(-5), null);
+        Assert.Equal("Last received · 17 Dec 11:00 (1d ago)", evidence.Describe(Start.AddDays(1)));
+        Assert.Equal("No recorded measurements", new QuietDeviceEvidence(null, null, null).Describe(Start));
+    }
+
+    [Fact]
     public void SilenceAndQuietDevicesRequireIndependentEvidence()
     {
         var observed = Start.AddHours(24);

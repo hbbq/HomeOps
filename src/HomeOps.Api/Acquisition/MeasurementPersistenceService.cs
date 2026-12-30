@@ -13,7 +13,6 @@ public sealed class MeasurementPersistenceService(
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly TimeSpan _motionHold = TimeSpan.FromSeconds(options.Value.MotionHoldSeconds);
     private readonly decimal _temperatureDeadbandCelsius = options.Value.TemperatureDeadbandCelsius;
-    private readonly Dictionary<int, DateTimeOffset> _localTimestamps = [];
 
     internal async Task<string> PersistLocalSmartThingsAsync(
         SmartThingsStreamEvent item,
@@ -59,8 +58,7 @@ public sealed class MeasurementPersistenceService(
                 .ThenByDescending(measurement => measurement.Id)
                 .Select(measurement => new LatestMeasurement(measurement.Value, measurement.Timestamp))
                 .FirstOrDefaultAsync(cancellationToken);
-            if (timestamp <= previousRaw?.Timestamp ||
-                _localTimestamps.TryGetValue(mapped.Id, out var latestLocal) && timestamp <= latestLocal)
+            if (timestamp <= previousRaw?.Timestamp || timestamp <= mapped.LocalReportedAt)
                 return "stale";
 
             var sample = new MeasurementSample(mapped.Device.Source, mapped.Device.SourceDeviceId,
@@ -84,9 +82,11 @@ public sealed class MeasurementPersistenceService(
                     mapped.LastClosed = timestamp;
             }
 
+            // Commit receipt and replay protection even when the value has not changed.
+            mapped.LocalReceivedAt = item.At;
+            mapped.LocalReportedAt = timestamp;
             await db.SaveChangesAsync(cancellationToken);
             scheduleChanged = notifySchedule;
-            _localTimestamps[mapped.Id] = timestamp;
             if (isContact)
                 sessionContacts[mapped.Id] = value;
             return "stored";

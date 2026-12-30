@@ -53,8 +53,13 @@ internal static partial class AttentionRules
             foreach (var device in stream.Devices.Where(device => device.Expected))
             {
                 var id = device.DeviceId.ToString(CultureInfo.InvariantCulture);
-                Add(SmartThingsQuietDevice, id, "Expected SmartThings measurements have gone quiet",
-                    deviceCoverage ? Flag(device.Quiet) : "unknown", project: $"Device {id}", samples: 1);
+                // A restart without receipt history is not evidence that an open episode recovered.
+                var signal = !deviceCoverage ? "unknown" : device.Quiet ? "bad" :
+                    device.LastMeasurementAt.HasValue ? "good" : "hold";
+                Add(SmartThingsQuietDevice, id, "No recent SmartThings measurements", signal,
+                    project: string.IsNullOrWhiteSpace(device.DeviceName) ? "SmartThings sensor" : device.DeviceName,
+                    samples: 1);
+                Rows[^1] = Rows[^1] with { QuietDevice = new(device.LastMeasurementAt, device.LastChangeAt, device.Battery) };
             }
 
             string Fault(DateTimeOffset? since, int minutes) => Since(since, minutes, stream.Connected ? "good" : "unknown");

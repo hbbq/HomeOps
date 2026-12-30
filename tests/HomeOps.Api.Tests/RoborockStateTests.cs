@@ -8,6 +8,23 @@ public sealed class RoborockStateTests
 {
     private static readonly DateTimeOffset Start = new(2026, 12, 6, 12, 50, 0, TimeSpan.Zero);
 
+    [Fact]
+    public void LocalMapRetriesStayShortAndDoNotInflateCloudBackoff()
+    {
+        var retries = new RoborockMapRetries();
+        foreach (var seconds in new[] { 5, 10, 20, 30, 30, 30 })
+            Assert.Equal(TimeSpan.FromSeconds(seconds), retries.ReferenceFailed(5));
+
+        Assert.Equal(120d, retries.CloudFailed(TimeSpan.FromSeconds(15)));
+        Assert.Equal(TimeSpan.FromSeconds(5), retries.ReferenceFailed(5));
+        Assert.Equal(TimeSpan.FromSeconds(90), retries.ReferenceFailed(5, 90));
+        Assert.Equal(240d, retries.CloudFailed(TimeSpan.FromSeconds(15)));
+
+        retries.Reset();
+        Assert.Equal(TimeSpan.FromSeconds(5), retries.ReferenceFailed(5));
+        Assert.Equal(180d, retries.CloudFailed(TimeSpan.FromSeconds(90)));
+    }
+
     [Theory]
     [InlineData(5, 0)]
     [InlineData(11, 1)]

@@ -227,6 +227,41 @@ public sealed class MeasurementPersistenceServiceTests
     }
 
     [Fact]
+    public async Task LocalReceiptSurvivesRestartWithoutInventingAChangeOrAcceptingReplay()
+    {
+        var fixture = new PersistenceFixture();
+        var id = Guid.NewGuid();
+        var sample = fixture.Sample("smartthings", "main/temperatureMeasurement/temperature", 20m, fixture.Timestamp)
+            with { DeviceId = id.ToString(), Kind = "temperature", Unit = "C" };
+        await fixture.Service.PersistAsync([sample], default);
+        await using var db = fixture.CreateDbContext();
+        var initial = Assert.Single(await SmartThingsStreamService.LoadPointsAsync(db, fixture.Timestamp, default));
+        Assert.Null(initial.ReceivedAt);
+        Assert.Equal(fixture.Timestamp, initial.Change!.Timestamp);
+
+        var receipt = fixture.Timestamp.AddHours(2);
+        var item = new SmartThingsStreamEvent("measurement", receipt, DeviceId: id, PointKey: sample.PointKey,
+            Value: 20m, ReportedAt: receipt.AddSeconds(-5));
+        Assert.Equal("stored", await new SmartThingsLocalWriter(fixture.Service).WriteAsync(item, default));
+        var restarted = new SmartThingsLocalWriter(fixture.CreateService());
+        Assert.Equal("stale", await restarted.WriteAsync(item with { At = receipt.AddHours(1) }, default));
+        await using var next = fixture.CreateDbContext();
+        var points = await SmartThingsStreamService.LoadPointsAsync(next, receipt.AddHours(1), default);
+        Assert.Equal(fixture.Timestamp, Assert.Single(points).MonitoringSince);
+        Assert.Single(await next.Measurements.ToArrayAsync());
+        var monitor = new AcquisitionHealthMonitor();
+        var health = new SmartThingsStreamHealth(fixture.TimeProvider, Options.Create(new SmartThingsOptions()), monitor);
+        health.SetPoints(points);
+        var stream = health.Snapshot(receipt.AddHours(23));
+        Assert.Null(stream.LastMeasurementAt);
+        var device = Assert.Single(stream.Devices);
+        Assert.Equal(receipt, device.LastMeasurementAt);
+        Assert.Equal(fixture.Timestamp, device.LastChangeAt);
+        Assert.False(device.Quiet);
+        Assert.True(Assert.Single(health.Snapshot(receipt.AddHours(24)).Devices).Quiet);
+    }
+
+    [Fact]
     public async Task LocalWriter_UpdatesContactMaximaOnlyAfterSameSessionChanges()
     {
         var fixture = new PersistenceFixture();
@@ -295,12 +330,14 @@ public sealed class MeasurementPersistenceServiceTests
         public PersistenceFixture()
         {
             TimeProvider = new TestTimeProvider(Timestamp);
-            Service = new MeasurementPersistenceService(
+            Service = CreateService();
+        }
+
+        public MeasurementPersistenceService CreateService() => new(
                 new TestDbContextFactory(_dbOptions),
                 Options.Create(new SmartThingsOptions { MotionHoldSeconds = 120 }),
                 new MotionHoldScheduleSignal(),
                 TimeProvider);
-        }
 
         public DateTimeOffset Timestamp { get; } = new(2026, 9, 16, 12, 0, 0, TimeSpan.Zero);
         public TestTimeProvider TimeProvider { get; }

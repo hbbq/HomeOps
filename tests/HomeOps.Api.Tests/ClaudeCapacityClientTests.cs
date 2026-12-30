@@ -159,9 +159,10 @@ public sealed class ClaudeCapacityClientTests
     [Fact]
     public void PreflightRequiresThePinnedVersionAndNativeTeamAuthentication()
     {
-        ClaudeCapacityClient.VerifyVersion("2.1.332 (Claude Code)", "2.1.332");
+        var expected = new ClaudeCapacityOptions().ExpectedVersion;
+        ClaudeCapacityClient.VerifyVersion("2.1.358 (Claude Code)", expected);
         Assert.True(Assert.Throws<ClaudeCapacityException>(() =>
-            ClaudeCapacityClient.VerifyVersion("2.1.333 (Claude Code)", "2.1.332")).HaltUntilRestart);
+            ClaudeCapacityClient.VerifyVersion("2.1.359 (Claude Code)", expected)).HaltUntilRestart);
         ClaudeCapacityClient.VerifyAuthentication("""
             {"loggedIn":true,"apiProvider":"firstParty","authMethod":"claude.ai","subscriptionType":"team"}
             """, Now);

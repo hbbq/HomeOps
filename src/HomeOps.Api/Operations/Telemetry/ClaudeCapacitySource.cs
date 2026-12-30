@@ -13,7 +13,7 @@ internal sealed class ClaudeCapacityOptions : OperationsSourceOptions
     }
 
     public string ExecutablePath { get; set; } = "";
-    public string ExpectedVersion { get; set; } = "2.1.332";
+    public string ExpectedVersion { get; set; } = "2.1.358";
     public string HistoryPath { get; set; } = "App_Data/operations/claude-capacity-v1.json";
     public int RetentionDays { get; set; } = 30;
 }

@@ -255,7 +255,7 @@ internal sealed class AttentionEngine
             var latest = active.Latest.LastObservedAt;
             var freshUntil = latest + entry.Observation.Validity;
             if (latest <= now && freshUntil > now && entry.Observation.Signal is "bad" or "hold")
-                readings[id] = new(active.Latest, latest, freshUntil);
+                readings[id] = new(active.Latest, latest, freshUntil, entry.Observation.QuietDevice);
         }
         return readings.Values.ToArray();
     }

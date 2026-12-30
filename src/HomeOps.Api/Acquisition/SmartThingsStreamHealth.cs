@@ -3,7 +3,8 @@ using Microsoft.Extensions.Options;
 namespace HomeOps.Api.Acquisition;
 
 internal sealed record SmartThingsDeviceActivity(int DeviceId, DateTimeOffset? LastMeasurementAt,
-    bool Expected, bool Quiet, int[] UnobservedPointIds);
+    bool Expected, bool Quiet, int[] UnobservedPointIds, string? DeviceName = null,
+    DateTimeOffset? LastChangeAt = null, StreamChange? Battery = null);
 
 internal sealed record SmartThingsStreamDiagnostics(DateTimeOffset StartedAt)
 {
@@ -32,7 +33,10 @@ internal sealed record SmartThingsStreamDiagnostics(DateTimeOffset StartedAt)
     public IReadOnlyList<SmartThingsDeviceActivity> Devices { get; init; } = [];
 }
 
-internal sealed record StreamPoint(int DeviceId, int PointId, string SourceDeviceId, string Key);
+internal sealed record StreamChange(decimal Value, DateTimeOffset Timestamp);
+internal sealed record StreamPoint(int DeviceId, int PointId, string SourceDeviceId, string Key,
+    string? DeviceName = null, DateTimeOffset? MonitoringSince = null,
+    DateTimeOffset? ReceivedAt = null, StreamChange? Change = null);
 
 internal sealed class SmartThingsStreamHealth(TimeProvider clock, IOptions<SmartThingsOptions> options,
     AcquisitionHealthMonitor health)
@@ -40,7 +44,6 @@ internal sealed class SmartThingsStreamHealth(TimeProvider clock, IOptions<Smart
     private readonly object _gate = new();
     private SmartThingsStreamDiagnostics _state = new(clock.GetUtcNow());
     private StreamPoint[] _points = [];
-    private readonly Dictionary<MeasurementIdentity, DateTimeOffset> _seen = [];
     private readonly HashSet<string> _unsupported = new(StringComparer.Ordinal);
     private readonly TimeSpan _quiet = TimeSpan.FromHours(options.Value.DeviceQuietHours);
 
@@ -56,11 +59,15 @@ internal sealed class SmartThingsStreamHealth(TimeProvider clock, IOptions<Smart
                     // Outlets can stay at the same wattage indefinitely. Only flag devices
                     // with a temperature reporting capability for extended radio silence.
                     var expected = group.Any(p => p.Key.EndsWith("/temperatureMeasurement/temperature", StringComparison.Ordinal));
-                    var last = group.Max(p => _seen.TryGetValue(new(p.SourceDeviceId, p.Key), out var at)
-                        ? at : (DateTimeOffset?)null);
+                    // Device receipt is the maximum persisted point receipt, never a raw change time.
+                    var last = group.Max(p => p.ReceivedAt);
+                    var device = group.First();
+                    var battery = group.Where(p => p.Key.EndsWith("/battery/battery", StringComparison.Ordinal))
+                        .Select(p => p.Change).OrderByDescending(c => c?.Timestamp).FirstOrDefault();
                     return new SmartThingsDeviceActivity(group.Key, last, expected,
-                        expected && now - (last ?? _state.StartedAt) >= _quiet,
-                        group.Where(p => !_seen.ContainsKey(new(p.SourceDeviceId, p.Key))).Select(p => p.PointId).ToArray());
+                        expected && now - (last ?? device.MonitoringSince ?? _state.StartedAt) >= _quiet,
+                        group.Where(p => p.ReceivedAt == null).Select(p => p.PointId).ToArray(),
+                        device.DeviceName, group.Max(p => p.Change?.Timestamp), battery);
                 }).ToArray()
             };
         }
@@ -97,7 +104,17 @@ internal sealed class SmartThingsStreamHealth(TimeProvider clock, IOptions<Smart
                 _ => s
             };
             if (item.Kind == "stored")
-                _seen[new(item.DeviceId!.Value.ToString(), item.PointKey!)] = at;
+            {
+                var sourceId = item.DeviceId!.Value.ToString();
+                var index = Array.FindIndex(_points, p => p.SourceDeviceId == sourceId && p.Key == item.PointKey);
+                if (index >= 0)
+                {
+                    var point = _points[index];
+                    _points[index] = point with { ReceivedAt = at,
+                        Change = item.Value is decimal value && point.Change?.Value != value
+                            ? new StreamChange(value, item.ReportedAt ?? at) : point.Change };
+                }
+            }
             if (item.Kind is "stored" or "connected" or "attempt" or "storage")
                 health.StreamUpdate(_state, item);
         }
